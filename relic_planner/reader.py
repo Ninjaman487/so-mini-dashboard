@@ -5,8 +5,8 @@ What it does, all from inside the game window over the local DevTools port:
     and how much you hold of the currencies and materials that upgrades cost;
   * fetches the entrance list and your solo dungeon logs with the same GET requests the
     game's Dungeons page makes, so the game's own sign-in is used and nothing is copied out.
-    With a recent shared entrance list (see shared.py) the entrance list is not fetched; the
-    page checks its hashed run and Voyager lists against your player id instead.
+    With a recent shared entrance list (see shared.py) the entrance list is not fetched. The
+    shared list holds no player data, so which entrances you ran comes from your own logs.
 
 It never sends socket messages, never enters a dungeon, never clicks or types.
 Your player id is only compared inside the page; it is not returned.
@@ -50,11 +50,7 @@ READ_EXPR = r"""(async()=>{
     delete o.voyager_discovered_by; delete o.runners; return o;};
   let dungeons=[], logs=[], errors=[];
   const shared=%(shared)s;
-  const H=async t=>{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));
-    return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('').slice(0,16)};
-  if(shared){for(const d of shared){const o=Object.assign({},d), h=uid&&o._id?await H(o._id+':'+uid):null;
-      o.runners=h&&(o.ran_by||[]).includes(h)?[uid]:[]; o.voyager_discovered_by=h&&o.voyager_by===h?uid:null;
-      delete o.ran_by; delete o.voyager_by; dungeons.push(strip(o));}}
+  if(shared){for(const d of shared) dungeons.push(strip(Object.assign({},d,{runners:[],voyager_discovered_by:null})));}
   else try{dungeons=((await get('/api/dungeons/solodungeons')).dungeons||[]).map(strip)}catch(e){errors.push(String(e))}
   for(let page=1;page<=%(pages)d;page++){
     try{const d=await get('/api/dungeons/solodungeonlogs?page='+page+'&limit=50&sortBy=completedAt&descending=true');
@@ -77,8 +73,8 @@ READ_EXPR = r"""(async()=>{
 
 
 def mark_ran_from_logs(data: dict) -> None:
-    """A shared entrance list can be up to an hour old, so an entrance you ran since then is
-    found in your own logs: same modifiers and weakness, finished while it was open."""
+    """With the shared entrance list, an entrance you ran is found in your own logs: same
+    modifiers and weakness, finished while it was open."""
     logs = data.get("logs") or []
     for d in data.get("dungeons") or []:
         if d.get("already_ran"):

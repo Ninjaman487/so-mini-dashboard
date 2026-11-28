@@ -25,8 +25,10 @@ inside the game window (the game's sign-in is used, nothing is copied out):
                                        rankings did not cover (capped)
 No socket messages are sent; nothing is bought, upgraded or changed.
 
-Everything but your own squadron is the same for every player, so while the shared copy
-(shared.py) is at most 30 hours old only your own squadron is read from the game window.
+Squadron sizes and bonus building levels are the same for every player, so while the shared
+copy (shared.py) is at most 30 hours old only your own squadron is read from the game window.
+The shared copy holds no player names: per squadron only its member count, parked station
+count and bonus building levels.
 """
 from __future__ import annotations
 
@@ -40,7 +42,6 @@ PANEL = HERE.with_name("squads_panel.html")
 API_BASE = "https://steamgame.stellarodyssey.app"
 CACHE_SECONDS = 24 * 3600    # buildings and stations change slowly: read once a day (Refresh reads now)
 SHARED_MAX_AGE = 1.25 * 24 * 3600   # use the shared squadron list while it is at most this old
-SHARED_KEYS = ("list", "stations", "ranks", "rank_keys", "profiles", "profiles_skipped")
 PROFILE_CAP = 60             # most leader profiles fetched in one read
 
 STATION_PCT = 5              # per parked station: credits+resources, battling+gathering XP
@@ -57,6 +58,7 @@ RANKED = {"battlingdungeons": "Obsidian Bastion", "gatheringdungeons": "Ivory Ca
           "craftingdungeons": "Iron Graveyard", "exploringdungeons": "Onyx Horizon",
           "squadronamplifier": "Amplifier", "squadrontrainer": "Trainer", "squadronbarracks": "Barracks",
           "squadronforge": "Forge", "squadronheadquarters": "headquarters"}
+SHARED_LEVELS = ("Amplifier", "Trainer", "Barracks", "Forge", "headquarters") + tuple(DUNGEONS.values())
 
 
 def dungeon_pct(level: int) -> int:
@@ -154,9 +156,23 @@ def read_squads(port: int | None = None, user_data: str | None = None, shared: d
     if not isinstance(data, dict) or not data.get("ok"):
         raise cdplib.CDPError(f"Could not read squadrons: {data!r}")
     if shared:
-        data.update({k: shared.get(k) for k in SHARED_KEYS if k in shared})
-        data["shared_at"] = shared["generated_at"]
+        data.update(from_shared(shared))
     return data
+
+
+def to_shared(data: dict) -> list[dict]:
+    """Per listed squadron only: name, member counts, parked stations and bonus building levels."""
+    return [{"name": r["name"], "members": r["members"], "max_members": r["max_members"], "stations": r["stations"],
+             "levels": {k: v for k, v in r["levels"].items() if k in SHARED_LEVELS}}
+            for r in build(dict(data, own=None))["squads"] if r["listed"]]
+
+
+def from_shared(doc: dict) -> dict:
+    sq = [q for q in doc.get("squads") or [] if isinstance(q, dict) and q.get("name")]
+    return {"list": [{"name": q["name"], "members": q.get("members"), "max_members": q.get("max_members"),
+                      "buildings": [{"name": k, "level": v} for k, v in (q.get("levels") or {}).items()]} for q in sq],
+            "profiles": {q["name"]: {"stations": q.get("stations")} for q in sq},
+            "stations": [], "ranks": {}, "shared_at": doc["generated_at"]}
 
 
 def _num(v):
@@ -364,7 +380,7 @@ class SquadsAddon(Addon):
         self.save = folder / "last_read.json"
         self.history = folder / "history.jsonl"
         from .shared import SharedFeed
-        self.feed = SharedFeed("squads.json", "list", folder, enabled=not getattr(ctx.args, "no_shared_data", False))
+        self.feed = SharedFeed("squads.json", "squads", folder, enabled=not getattr(ctx.args, "no_shared_data", False))
         try:
             self.data = json.loads(self.save.read_text(encoding="utf-8"))
             self.at = float(self.data.get("now") or self.save.stat().st_mtime)

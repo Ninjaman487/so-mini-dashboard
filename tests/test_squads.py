@@ -82,3 +82,17 @@ def test_unlisted_squads_are_marked_and_unranked(tmp_path):
     snap = load_history(p)[0]
     assert snap["n"] == 2 and snap["squads"]["Ghost"]["gone"] == 1 and "r_res" not in snap["squads"]["Ghost"]
     assert snap["squads"]["A"]["r_res"] == 1
+
+
+def test_shared_copy_has_no_player_data_and_same_totals():
+    import json
+    from relic_planner.squads import from_shared, to_shared
+    data = {"list": [{"name": "Alpha", "members": 8, "max_members": 8, "leader": "alice", "reputation": 5,
+                      "buildings": [{"name": "Amplifier", "level": 12}, {"name": "Trainer", "level": 7}]}],
+            "stations": [{"owner": "Alpha", "name": "S1", "system": "X", "parked": True}],
+            "ranks": {"squadronbarracks": [{"squadron": "Alpha", "user": "bob", "value": 15}]}}
+    shared = {"format": 1, "generated_at": 1.0, "squads": to_shared(data)}
+    text = json.dumps(shared)
+    assert "alice" not in text and "bob" not in text and "S1" not in text
+    assert {r["name"]: r["total"] for r in build(from_shared(shared))["squads"]} == \
+           {r["name"]: r["total"] for r in build(data)["squads"]}

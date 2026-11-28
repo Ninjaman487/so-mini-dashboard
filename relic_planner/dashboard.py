@@ -2,9 +2,10 @@
 
 Shows today's solo dungeon picks, every open entrance, the upgrade what-if, a relic tracker
 and a replay player for your recent runs. The tab opens at once with the last read and the
-game is read again in the background at most once an hour (Refresh reads at once). The
-entrance list comes from the shared copy (shared.py) while it is at most 75 minutes old;
-otherwise it is read from the game server too.
+game is read again in the background at most once an hour. The entrance list comes from the
+shared copy (shared.py) while it is at most 75 minutes old; otherwise, and on Refresh, it is
+read from the game server too. Which entrances you have Voyager access to is only in the live
+list, so it is remembered from the last live read.
 """
 from __future__ import annotations
 
@@ -76,19 +77,40 @@ class DungeonsAddon(Addon):
             except Exception as exc:  # noqa: BLE001 - a bad file should not stop the dashboard
                 print(f"Dungeons: skipped {f.name} ({exc})")
 
-    def _read(self) -> dict:
+    def _voyager(self, data: dict, live: bool):
+        """Remember Voyager access from live reads; apply it to reads from the shared list."""
+        f = Path(self.saved).with_name("voyager_access.json")
+        try:
+            known = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            known = {}
+        now = data.get("now") or time.time()
+        known = {k: v for k, v in known.items() if isinstance(v, (int, float)) and v > now}
+        for d in data.get("dungeons") or []:
+            if live and d.get("voyager_access") and d.get("_id"):
+                known[d["_id"]] = d.get("closesAt") or now + 86400
+            elif not live and d.get("_id") in known:
+                d["voyager_access"] = True
+        try:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(known), encoding="utf-8")
+        except OSError:
+            pass
+
+    def _read(self, live: bool = False) -> dict:
         from .reader import read_game
         r = self.reader
-        doc = self.feed.fresh(SHARED_MAX_AGE)
+        doc = None if live else self.feed.fresh(SHARED_MAX_AGE)
         data = read_game(getattr(r, "port", None) or getattr(r, "port_arg", None), getattr(r, "user_data", None),
                          log_pages=getattr(self.args, "dungeon_log_pages", 2),
                          shared=doc["dungeons"] if doc else None)
         data["shared_at"] = doc["generated_at"] if doc else None
+        self._voyager(data, live=doc is None)
         return data
 
-    def _update(self):
+    def _update(self, live: bool = False):
         try:
-            data = self._read()
+            data = self._read(live)
             with self.lock:
                 self.data, self.error, self.at = data, None, float(data.get("now") or time.time())
             try:
@@ -110,7 +132,7 @@ class DungeonsAddon(Addon):
                  and self.feed.newer_than(self.data.get("shared_at") or 0, SHARED_MAX_AGE, now))
         if not self.busy and (force or newer or (now - self.at > CACHE_SECONDS and now - self.tried > RETRY_SECONDS)):
             self.busy, self.tried = True, now
-            threading.Thread(target=self._update, daemon=True, name="dungeons-read").start()
+            threading.Thread(target=self._update, args=(bool(force),), daemon=True, name="dungeons-read").start()
 
     def _replays(self, path, query):
         from .replay_view import fetch_replay, run_list

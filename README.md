@@ -47,8 +47,11 @@ and replace the old one. Your saved history is kept.
 The open dungeon entrances and the squadron list are the same for everyone, so a shared copy
 is published on this repository's `data` branch. The dashboard checks it once an hour and
 reads them from the game server itself only when the copy is old (over 75 minutes for
-entrances, 30 hours for squadrons). Your own stats, runs and squadron are always read from
-your own game.
+entrances, 30 hours for squadrons). The shared copy holds no player data: entrances without
+who ran them, and per squadron only its member count, parked stations and bonus building
+levels. Your own stats, runs and squadron are always read from your own game. Which entrances
+you have Voyager access to is only in the live list, so press **Refresh** on the Dungeons tab
+after a Voyager trip.
 
 **Compact** gives a narrow layout for a side monitor. **Alerts** turns on desktop
 notifications when a queue finishes or a timer runs out.
