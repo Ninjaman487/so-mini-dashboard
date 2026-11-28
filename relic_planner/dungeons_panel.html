@@ -23,6 +23,27 @@ tr.dg-off td { color:var(--muted); }
 .dg-dlab { display:flex; gap:4px; font-size:10.5px; color:var(--muted); } .dg-dlab span { flex:1; text-align:center; }
 .dg-lim { display:flex; flex-wrap:wrap; gap:14px; align-items:center; margin:10px 0 2px; font-size:13px; }
 .dg-lim input { width:90px; font:inherit; padding:4px 6px; border-radius:6px; border:1px solid var(--axis); background:var(--surface); color:var(--ink); }
+
+.dg-rp-top { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:10px; }
+.dg-rp-top select { font:inherit; padding:4px 6px; border-radius:6px; border:1px solid var(--axis); background:var(--surface); color:var(--ink); }
+.dg-rp-now { font-size:18px; font-weight:650; font-variant-numeric:tabular-nums; margin-bottom:8px; }
+.dg-strip { display:flex; flex-wrap:wrap; gap:4px; margin:4px 0 8px; }
+.dg-strip button { font:12px ui-monospace,Consolas,monospace; min-width:30px; padding:3px 6px; border-radius:6px; border:1px solid var(--ring); background:var(--surface); color:var(--ink2); cursor:pointer; }
+.dg-strip button.cur { border-color:var(--ink); color:var(--ink); font-weight:700; background:var(--wash); }
+.dg-strip button.fail { color:var(--bad, #e5484d); border-color:var(--bad, #e5484d); }
+.dg-strip button.past { color:var(--muted); }
+.dg-bars { display:grid; grid-template-columns:110px 1fr 190px; gap:6px 10px; align-items:center; font-size:13px; max-width:820px; }
+.dg-bars .k { color:var(--ink2); } .dg-bars .n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.dg-bar-o { height:10px; border-radius:5px; background:var(--wash); overflow:hidden; }
+.dg-bar-i { height:100%; border-radius:5px; background:var(--good); transition:width .08s linear; }
+.dg-bar-i.goal { background:#3b82f6; }
+.dg-ctl { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:12px; }
+.dg-ctl .btn { min-width:38px; padding:5px 9px; }
+.dg-ctl .btn.on { background:var(--wash); border-color:var(--ink); }
+.dg-ctl input[type=range] { flex:1; min-width:180px; }
+.dg-ctl select { font:inherit; padding:4px 6px; border-radius:6px; border:1px solid var(--axis); background:var(--surface); color:var(--ink); }
+.dg-rp-sum { display:flex; flex-wrap:wrap; gap:18px; margin-top:10px; font-size:13px; color:var(--ink2); }
+.dg-rp-sum b { color:var(--ink); font-variant-numeric:tabular-nums; }
 </style>
 
 <template id="dg-view">
@@ -44,6 +65,10 @@ tr.dg-off td { color:var(--muted); }
   <div class="card"><h2>Relic tracker <span class="count" id="dgtrsub"></span></h2>
     <p class="sub">Relics per day (UTC).</p>
     <div id="dgtrack"></div></div>
+  <div class="card"><h2>Replay <span class="count" id="dgrpsub"></span></h2>
+    <div class="dg-rp-top"><select id="dgrpsel"><option value="">Loading runs…</option></select>
+      <span class="mut" style="font-size:12px">Space play/pause · ← → round · Shift+← → room · PgUp/PgDn level</span></div>
+    <div id="dgrp"></div></div>
   <div class="card"><h2>Upgrades <span class="count" id="dgupsub"></span></h2>
     <p class="sub">Extra relics per run.</p>
     <div id="dgsetup"></div><div id="dgups"></div><div id="dgbest" style="margin-top:8px"></div></div>
@@ -75,21 +100,31 @@ for (const [id, key, k] of [["dgmaxhere", "dg-maxhere", "here"], ["dgmaxst", "dg
 let picks = JSON.parse(localStorage.getItem("dg-pick") || "[]");
 const savePicks = () => localStorage.setItem("dg-pick", JSON.stringify(picks));
 const ly = v => v == null ? '<span class="mut">?</span>' : short(Math.round(v)) + " ly";
+// The server answers at once with the last saved read and reads the game again in the
+// background when it is over a minute old; while it reads, this asks again every few seconds.
+let poll = null;
+function stamp() {
+  if (!V) return;
+  const ago = V.read_at ? Math.max(0, Date.now() / 1000 - V.read_at) : null;
+  const when = ago == null ? "" : ago < 60 ? "just now" : ago < 3600 ? Math.round(ago / 60) + " min ago"
+    : new Date(V.read_at * 1000).toLocaleString([], {weekday:"short", hour:"numeric", minute:"2-digit"});
+  $("dgread").textContent = (when ? "Updated " + when : "") + (V.updating ? (when ? " · " : "") + "updating…" : "");
+}
 async function load(refresh) {
-  if (busy) return; busy = true; $("dgread").textContent = "Reading the game…";
+  if (busy) return; busy = true;
   const q = new URLSearchParams();
   if (refresh) q.set("refresh", "1");
   if (lim.here !== "") q.set("max_here", lim.here);
   if (lim.st !== "") q.set("max_station", lim.st);
   if (picks.length) q.set("pick", picks.join(","));
-  try { V = await api("/api/dungeons" + (q.toString() ? "?" + q : "")); at = Date.now(); render(); }
+  try { V = await api("/api/dungeons" + (q.toString() ? "?" + q : "")); at = Date.now(); render(); if (V.ok && !RP.v && !RP.listed) { RP.listed = true; rpList(); } }
   catch (e) { $("dgmsg").innerHTML = `<div class="empty">Could not reach the dashboard server (${esc(e.message)}).</div>`; }
-  finally { busy = false; }
+  finally { busy = false; stamp(); clearTimeout(poll); if (V && V.updating) poll = setTimeout(() => load(false), 3000); }
 }
 $("dgrefresh").onclick = () => load(true);
 
 function render() {
-  $("dgread").textContent = V.read_at ? "Read " + new Date(V.read_at * 1000).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "";
+  stamp();
   if (!V.ok) {
     $("dgmsg").innerHTML = `<div class="empty">${esc(V.why || "No data yet.")}</div>`;
     for (const id of ["dghead", "dgplan", "dgents", "dgtrack", "dgsetup", "dgups", "dgbest", "dgchecks"]) $(id).innerHTML = "";
@@ -184,7 +219,129 @@ function render() {
     V.power_check && `<div>${esc(V.power_check)}</div>`, V.streak_check && `<div>${esc(V.streak_check)}</div>`].filter(Boolean).join("") || "No logs to check against yet.";
 }
 
-hooks.show.push(t => { if (t === "dungeons" && (!V || Date.now() - at > 60000)) load(false); });
+
+// ---------- replay player
+const full = n => Math.round(n || 0).toLocaleString();
+const RP = {v: null, f: 0, dir: 0, speed: 1, timer: null, roomStarts: [], levelStarts: []};
+const rpName = {battle:"Battle", gather:"Gather", craft:"Craft", explore:"Explore", boss:"Boss", prefight:"Pre-fight"};
+const rpBar = (cls, done, total) => `<div class="dg-bar-o"><div class="dg-bar-i ${cls}" style="width:${total ? Math.min(100, done / total * 100).toFixed(1) : 0}%"></div></div>`;
+async function rpList() {
+  try {
+    const r = await api("/api/dungeons/replays");
+    const runs = r.runs || [];
+    $("dgrpsel").innerHTML = runs.length ? runs.map(x => `<option value="${esc(x.id)}">${x.completed_at ? new Date(x.completed_at * 1000).toLocaleString([], {weekday:"short", hour:"numeric", minute:"2-digit"}) : "?"} · ${x.start ?? "?"} → ${x.end ?? "?"} · ${num(x.relics ?? 0)} relics</option>`).join("")
+      : `<option value="">No runs yet</option>`;
+    if (runs.length && !RP.v) rpLoad(runs[0].id);
+  } catch (e) { $("dgrp").innerHTML = `<div class="empty">Could not list runs (${esc(e.message)}).</div>`; }
+}
+async function rpLoad(id) {
+  if (!id) return;
+  rpStop(); $("dgrp").innerHTML = `<div class="empty">Loading replay…</div>`;
+  const r = await api("/api/dungeons/replay?id=" + encodeURIComponent(id)).catch(e => ({ok: false, why: e.message}));
+  if (!r.ok) { $("dgrp").innerHTML = `<div class="empty">${esc(r.why || "Could not load the replay.")}</div>`; return; }
+  const v = RP.v = r.replay; RP.f = 0; RP.roomStarts = []; RP.levelStarts = [];
+  v.frames.forEach((fr, i) => {
+    const p = v.frames[i - 1];
+    if (!p || p[0] !== fr[0] || p[1] !== fr[1]) RP.roomStarts.push(i);
+    if (!p || p[0] !== fr[0]) RP.levelStarts.push(i);
+  });
+  $("dgrpsub").textContent = `${v.start} → ${v.end} · ${num(v.relics)} relics`;
+  $("dgrp").innerHTML = `<div class="dg-rp-now" id="dgrpnow"></div>
+    <div class="k mut" style="font-size:12px">Levels</div><div class="dg-strip" id="dgrplv"></div>
+    <div class="k mut" style="font-size:12px">Rooms</div><div class="dg-strip" id="dgrprm"></div>
+    <div class="dg-bars" id="dgrpbars"></div>
+    <div class="dg-ctl">
+      <button class="btn" data-a="lv-" title="Previous level (PgUp)">⏮</button>
+      <button class="btn" data-a="rm-" title="Previous room (Shift+←)">⏪</button>
+      <button class="btn" data-a="st-" title="Back one round (←)">◀|</button>
+      <button class="btn" data-a="rev" title="Play backwards">◀</button>
+      <button class="btn" data-a="play" title="Play / pause (Space)">▶</button>
+      <button class="btn" data-a="st+" title="Forward one round (→)">|▶</button>
+      <button class="btn" data-a="rm+" title="Next room (Shift+→)">⏩</button>
+      <button class="btn" data-a="lv+" title="Next level (PgDn)">⏭</button>
+      <select id="dgrpspd" title="Speed">${[0.5, 1, 2, 4, 8, 16, 32].map(x => `<option value="${x}"${x === RP.speed ? " selected" : ""}>${x}×</option>`).join("")}</select>
+      <input type="range" id="dgrpscrub" min="0" max="${v.frames.length - 1}" value="0">
+      <span class="mut" id="dgrppos" style="font-variant-numeric:tabular-nums;min-width:80px;text-align:right"></span>
+    </div>
+    <div class="dg-rp-sum" id="dgrpsum"></div>`;
+  $("dgrplv").innerHTML = v.levels.map((l, i) => `<button data-lv="${i}" class="${l.relics ? "" : "fail"}">${l.level}</button>`).join("");
+  $("dgrplv").onclick = e => { const b = e.target.closest("button"); if (b) rpGo(RP.levelStarts[+b.dataset.lv]); };
+  $("dgrprm").onclick = e => { const b = e.target.closest("button"); if (b) rpGo(RP.roomStarts.find(i => v.frames[i][0] === v.frames[RP.f][0] && v.frames[i][1] === +b.dataset.rm)); };
+  for (const b of $("dgrp").querySelectorAll(".dg-ctl .btn")) b.onclick = () => rpAct(b.dataset.a);
+  $("dgrpspd").onchange = () => { RP.speed = +$("dgrpspd").value; if (RP.dir) rpPlay(RP.dir); };
+  $("dgrpscrub").oninput = () => { rpStop(); rpGo(+$("dgrpscrub").value); };
+  rpDraw();
+}
+function rpStop() { clearInterval(RP.timer); RP.timer = null; RP.dir = 0; rpBtns(); }
+function rpPlay(dir) {
+  clearInterval(RP.timer); RP.dir = dir;
+  const n = RP.v.frames.length;
+  if (dir > 0 && RP.f >= n - 1) RP.f = 0;
+  if (dir < 0 && RP.f <= 0) RP.f = n - 1;
+  const ms = Math.max(30, 250 / RP.speed), per = Math.max(1, Math.round(RP.speed * ms / 250));
+  RP.timer = setInterval(() => {
+    const next = Math.max(0, Math.min(n - 1, RP.f + RP.dir * per));
+    if (next === RP.f) { rpStop(); return; }
+    RP.f = next; rpDraw();
+  }, ms);
+  rpBtns(); rpDraw();
+}
+function rpBtns() {
+  const q = a => $("dgrp")?.querySelector(`[data-a="${a}"]`);
+  if (!q("play")) return;
+  q("play").textContent = RP.dir > 0 ? "❚❚" : "▶"; q("play").classList.toggle("on", RP.dir > 0);
+  q("rev").textContent = RP.dir < 0 ? "❚❚" : "◀"; q("rev").classList.toggle("on", RP.dir < 0);
+}
+function rpJump(starts, dir) {
+  let i = starts.findLastIndex(s => s <= RP.f);
+  i = dir < 0 ? (RP.f > starts[i] ? i : i - 1) : i + 1;
+  if (i >= 0 && i < starts.length) rpGo(starts[i]); else if (i < 0) rpGo(0); else rpGo(RP.v.frames.length - 1);
+}
+function rpAct(a) {
+  if (!RP.v) return;
+  if (a === "play") return RP.dir > 0 ? rpStop() : rpPlay(1);
+  if (a === "rev") return RP.dir < 0 ? rpStop() : rpPlay(-1);
+  if (a === "st-") { rpStop(); return rpGo(RP.f - 1); }
+  if (a === "st+") { rpStop(); return rpGo(RP.f + 1); }
+  if (a === "rm-") return rpJump(RP.roomStarts, -1);
+  if (a === "rm+") return rpJump(RP.roomStarts, 1);
+  if (a === "lv-") return rpJump(RP.levelStarts, -1);
+  if (a === "lv+") return rpJump(RP.levelStarts, 1);
+}
+function rpGo(i) { if (!RP.v || i == null) return; RP.f = Math.max(0, Math.min(RP.v.frames.length - 1, i)); rpDraw(); }
+function rpDraw() {
+  const v = RP.v; if (!v || !$("dgrpnow")) return;
+  const [li, ri, tick, hp, maxhp, done, total, hit, taken] = v.frames[RP.f];
+  const L = v.levels[li], R = L.rooms[ri];
+  const endOfLevel = RP.f === v.frames.length - 1 || v.frames[RP.f + 1][0] !== li;
+  const relics = (li ? v.levels[li - 1].relics_total : 0) + (endOfLevel ? L.relics : 0);
+  const cleared = li + (endOfLevel && L.relics ? 1 : 0);
+  $("dgrpnow").innerHTML = `Level ${L.level} <span class="mut" style="font-size:13px;font-weight:500">${li + 1}/${v.levels.length}</span> · ${rpName[R.type] || esc(R.type)} <span class="mut" style="font-size:13px;font-weight:500">room ${ri + 1}/${L.rooms.length} · round ${tick + 1}</span>${R.status === "failed" && endOfLevel ? ' <span class="neg">failed</span>' : ""}`;
+  for (const b of $("dgrplv").children) { const i = +b.dataset.lv; b.classList.toggle("cur", i === li); b.classList.toggle("past", i < li && !b.classList.contains("fail")); }
+  $("dgrprm").innerHTML = L.rooms.map((r, i) => `<button data-rm="${i}" class="${i === ri ? "cur" : ""}${r.status === "failed" ? " fail" : i < ri ? " past" : ""}" title="${rpName[r.type] || esc(r.type)}">${letters[r.type] || "·"}</button>`).join("");
+  $("dgrpbars").innerHTML = `<span class="k">Your HP</span>${rpBar("", hp, maxhp)}<span class="n">${full(hp)} / ${full(maxhp)}</span>`
+    + (total ? `<span class="k">${esc(R.goal || "Progress")}</span>${rpBar("goal", done, total)}<span class="n">${full(done)} / ${full(total)}</span>` : "")
+    + (hit || taken ? `<span class="k">This round</span><span>You hit <b>${full(hit)}</b> · enemy hits <b>${full(taken)}</b></span><span></span>` : "");
+  $("dgrpscrub").value = RP.f;
+  $("dgrppos").textContent = `${RP.f + 1} / ${v.frames.length}`;
+  const pw = ["obsidian", "ivory", "iron", "onyx"].map(k => full(v.powers?.[k] ?? 0)).join(" / ");
+  $("dgrpsum").innerHTML = `<span>Relics so far <b>${full(relics)}</b></span><span>Levels cleared <b>${cleared}</b></span>`
+    + `<span>Run total <b>${full(v.relics)}</b> relics · <b>${pw}</b> powers</span>`
+    + (v.loot?.length ? `<span>Loot <b>${v.loot.map(x => `${full(x.amount)} ${esc(x.name)}`).join(", ")}</b></span>` : "");
+}
+$("dgrpsel").onchange = () => rpLoad($("dgrpsel").value);
+document.addEventListener("keydown", e => {
+  if (SD.tab !== "dungeons" || !RP.v || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+  const k = e.key;
+  if (k === " ") rpAct("play");
+  else if (k === "ArrowLeft") rpAct(e.shiftKey ? "rm-" : "st-");
+  else if (k === "ArrowRight") rpAct(e.shiftKey ? "rm+" : "st+");
+  else if (k === "PageUp") rpAct("lv-");
+  else if (k === "PageDown") rpAct("lv+");
+  else return;
+  e.preventDefault();
+});
+hooks.show.push(t => { if (t === "dungeons") load(false); });   // cheap: the server decides when to read the game
 setInterval(() => { if (SD.tab === "dungeons" && Date.now() - at > 60000) load(false); }, 5000);
 // Ticks the "closes in" times between reads.
 setInterval(() => { if (SD.tab === "dungeons" && V && V.ok) { for (const r of V.entrances) if (r.expires_in != null) r.expires_in -= 1; render(); } }, 1000);

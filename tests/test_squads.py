@@ -1,0 +1,84 @@
+import relic_planner.squads as S
+from relic_planner.squads import barracks_pct, build, dungeon_pct
+
+
+def test_barracks_curve_matches_game():
+    assert barracks_pct(0) == 0 and barracks_pct(10) == 50 and barracks_pct(20) == 80 and barracks_pct(25) == 90
+
+
+def test_totals_by_source():
+    data = {
+        "own": {"name": "Alpha", "buildings": [{"name": "Amplifier", "level": 12}, {"name": "Trainer", "level": 7}],
+                "stations": 3},
+        "list": [{"name": "Alpha", "members": 8, "max_members": 8, "leader": "a"},
+                 {"name": "Beta", "members": 5, "leader": "b"}, {"name": "Gamma", "leader": "c"}],
+        "stations": [{"owner": "Alpha", "name": f"S{i}", "system": "X", "parked": True} for i in range(3)]
+                    + [{"owner": "Beta", "name": "B1", "system": "Y", "parked": True}],
+        "ranks": {"squadronamplifier": [{"squadron": "Beta", "value": 20}, {"squadron": "Beta", "value": 20}],
+                  "squadrontrainer": [{"squadron": "Beta", "value": 4}],
+                  "squadronbarracks": [{"squadron": "Beta", "value": 15}]},
+        "profiles": {"Gamma": {"buildings": [{"name": "Amplifier", "level": 1}, {"name": "Forge", "level": 2}], "stations": 9}},
+    }
+    v = build(data)
+    by = {r["name"]: r for r in v["squads"]}
+    a, b, g = by["Alpha"], by["Beta"], by["Gamma"]
+    assert a["own"] and a["stations"] == 3
+    t = a["total"]
+    assert (t["resources"], t["credits"], t["battle_xp"], t["gather_xp"]) == (39, 39, 22, 22)
+    assert a["in_enemy_space"]["resources"] == 15
+    assert b["total"]["resources"] == 40 + 5 and b["total"]["battle_xp"] == 4 + 5 and b["barracks"] == 65
+    # the stations list is authoritative when present, so Gamma has none parked
+    assert g["stations"] == 0 and g["total"]["resources"] == 2 and g["forge_chance"] == 6
+    assert "Trainer" in g["missing"]
+    assert [r["name"] for r in v["squads"]] == ["Beta", "Alpha", "Gamma"]
+
+
+def test_squad_dungeons_off_by_default():
+    assert S.SQUAD_DUNGEONS is False
+    a = build({"own": {"name": "A", "buildings": [{"name": "Forge", "level": 10}, {"name": "Iron Graveyard", "level": 5}]},
+               "list": [], "stations": []})["squads"][0]
+    assert a["total"]["craftron"] == 30 and a["total"]["craft_xp"] == 0 and "Iron Graveyard" not in a["levels"]
+
+
+def test_dungeon_curve_and_craftron(monkeypatch=None):
+    S.SQUAD_DUNGEONS = True
+    try:
+        _dungeons_on()
+    finally:
+        S.SQUAD_DUNGEONS = False
+
+
+def _dungeons_on():
+    assert (dungeon_pct(5), dungeon_pct(10), dungeon_pct(20), dungeon_pct(25)) == (25, 45, 75, 85)
+    data = {"own": {"name": "A", "buildings": [{"name": "Forge", "level": 10}, {"name": "Iron Graveyard", "level": 5},
+                                                {"name": "Ivory Caves", "level": 10}]}, "list": [], "stations": []}
+    a = build(data)["squads"][0]
+    assert a["total"]["craftron"] == round((1.3 * 1.25 - 1) * 100)   # Forge and Iron Graveyard multiply
+    assert a["total"]["craft_xp"] == 25 and a["total"]["resources"] == 45 and a["in_enemy_space"]["resources"] == 45
+
+
+def test_history_keeps_last_read_per_day(tmp_path):
+    from relic_planner.squads import load_history, record_history
+    base = {"own": {"name": "A", "buildings": [{"name": "Amplifier", "level": 1}]}, "list": [{"name": "B"}], "stations": []}
+    p = tmp_path / "h.jsonl"
+    record_history(p, dict(base, now=86400 * 10))
+    base["own"]["buildings"][0]["level"] = 3
+    record_history(p, dict(base, now=86400 * 10 + 60))
+    record_history(p, dict(base, now=86400 * 11))
+    days = load_history(p)
+    assert [d["day"] for d in days] == ["1970-01-11", "1970-01-12"]
+    a = days[0]["squads"]["A"]
+    assert a["amp"] == 3 and a["res"] == 6 and a["r_res"] == 1 and a["own"] == 1
+
+
+def test_unlisted_squads_are_marked_and_unranked(tmp_path):
+    from relic_planner.squads import load_history, record_history
+    data = {"list": [{"name": "A"}, {"name": "B"}], "stations": [{"owner": "Ghost", "parked": True}],
+            "ranks": {"squadronamplifier": [{"squadron": "Ghost", "value": 99}, {"squadron": "A", "value": 5}]}}
+    rows = {r["name"]: r for r in build(data)["squads"]}
+    assert rows["A"]["listed"] and not rows["Ghost"]["listed"]
+    p = tmp_path / "h.jsonl"
+    record_history(p, dict(data, now=0))
+    snap = load_history(p)[0]
+    assert snap["n"] == 2 and snap["squads"]["Ghost"]["gone"] == 1 and "r_res" not in snap["squads"]["Ghost"]
+    assert snap["squads"]["A"]["r_res"] == 1

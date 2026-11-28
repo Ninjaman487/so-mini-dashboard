@@ -35,9 +35,14 @@ and replace the old one. Your saved history is kept.
 - **Lab**: every building's queue, time left and finish time in your local time.
 - **Market**: best buy and sell price, spread, depth and 7-day trend for each resource.
 - **Progress**: net worth over time, income per hour, and the weekly minigame leaderboards.
-- **Dungeons**: which solo dungeon entrances pay the most relics today, with coordinates,
-  distances, an upgrade what-if and a relic tracker. Open **Dungeons > Solo** in the game
-  once first so it has your stats.
+- **Dungeons** (relic planner): which solo dungeon entrances pay the most relics and dungeon
+  powers today, with coordinates, distances, an upgrade what-if and a relic tracker. Tick
+  entrances in the Plan column to plan your own picks; **Auto** goes back. A replay player
+  steps through your recent runs round by round. Open **Dungeons > Solo** in the game once
+  first so it has your stats.
+- **Squad Bonuses**: what every squadron gives its members (parked stations, Amplifier,
+  Trainer, Barracks, Forge), with your squadron's rank and a breakdown by source. It reads
+  every squadron once a day; **Refresh** reads now.
 
 **Compact** gives a narrow layout for a side monitor. **Alerts** turns on desktop
 notifications when a queue finishes or a timer runs out.
@@ -45,7 +50,7 @@ notifications when a queue finishes or a timer runs out.
 ## Privacy
 
 Everything stays on your PC. The page is served only to your own computer
-(`127.0.0.1:8766`). Market prices, leaderboards and dungeon data are read with the same
+(`127.0.0.1:8766`). Market prices, leaderboards, dungeon data and squadron lists are read with the same
 requests the game itself makes, using the game's own sign-in; your login is never read or
 copied. The only other connection is a check for new releases on GitHub a few times a day
 (turn it off with `--no-update-check`). Saved history is in `%LOCALAPPDATA%\SOMiniDashboard`.

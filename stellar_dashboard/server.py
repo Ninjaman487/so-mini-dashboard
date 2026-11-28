@@ -112,7 +112,8 @@ def make_handler(reader: GameReader, token: str, port: int, addons=(), updates=N
 
 def builtin_addons() -> list:
     from relic_planner.dashboard import DungeonsAddon
-    return [DungeonsAddon()]
+    from relic_planner.squads import SquadsAddon
+    return [DungeonsAddon(), SquadsAddon()]
 
 
 def main(argv=None, addons=()):
