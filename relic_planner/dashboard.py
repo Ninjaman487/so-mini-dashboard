@@ -2,7 +2,9 @@
 
 Shows today's solo dungeon picks, every open entrance, the upgrade what-if, a relic tracker
 and a replay player for your recent runs. The tab opens at once with the last read and the
-game is read again in the background at most once a minute (Refresh reads at once).
+game is read again in the background at most once an hour (Refresh reads at once). The
+entrance list comes from the shared copy (shared.py) while it is at most 75 minutes old;
+otherwise it is read from the game server too.
 """
 from __future__ import annotations
 
@@ -16,7 +18,9 @@ from stellar_dashboard.addons import Addon
 HERE = Path(__file__).resolve()
 
 PANEL = HERE.with_name("dungeons_panel.html")
-CACHE_SECONDS = 60
+CACHE_SECONDS = 3600            # read your game at most once an hour
+RETRY_SECONDS = 60              # after a failed read
+SHARED_MAX_AGE = 1.25 * 3600    # use the shared entrance list while it is at most this old
 
 
 def _json(obj, code=200):
@@ -41,6 +45,8 @@ class DungeonsAddon(Addon):
     def add_arguments(self, ap):
         ap.add_argument("--dungeon-log-pages", type=int, default=2,
                         help="Pages of 50 solo dungeon logs to read for the Dungeons tab")
+        ap.add_argument("--no-shared-data", action="store_true",
+                        help="Always read dungeon entrances and squadrons from the game server, not the shared copy")
         ap.add_argument("--import-replays", metavar="FILE",
                         help="Add replays saved with --save-replays to the replay player")
 
@@ -52,6 +58,9 @@ class DungeonsAddon(Addon):
         from .replay_view import ReplayCache
         self.replays = ReplayCache(Path(ctx.data_home) / "dungeons" / "replays")
         self.saved = Path(ctx.data_home) / "dungeons" / "last_read.json"
+        from .shared import SharedFeed
+        self.feed = SharedFeed("dungeons.json", "dungeons", Path(ctx.data_home) / "dungeons",
+                               enabled=not getattr(ctx.args, "no_shared_data", False))
         try:
             self.data = json.loads(self.saved.read_text(encoding="utf-8"))
             self.at = float(self.data.get("now") or self.saved.stat().st_mtime)
@@ -70,8 +79,12 @@ class DungeonsAddon(Addon):
     def _read(self) -> dict:
         from .reader import read_game
         r = self.reader
-        return read_game(getattr(r, "port", None) or getattr(r, "port_arg", None), getattr(r, "user_data", None),
-                         log_pages=getattr(self.args, "dungeon_log_pages", 2))
+        doc = self.feed.fresh(SHARED_MAX_AGE)
+        data = read_game(getattr(r, "port", None) or getattr(r, "port_arg", None), getattr(r, "user_data", None),
+                         log_pages=getattr(self.args, "dungeon_log_pages", 2),
+                         shared=doc["dungeons"] if doc else None)
+        data["shared_at"] = doc["generated_at"] if doc else None
+        return data
 
     def _update(self):
         try:
@@ -93,7 +106,9 @@ class DungeonsAddon(Addon):
     def _kick(self, force):
         """Start a background game read if one is due. Call with the lock held."""
         now = time.time()
-        if not self.busy and (force or (now - self.at > CACHE_SECONDS and now - self.tried > CACHE_SECONDS)):
+        newer = (self.data is not None and now - self.at > RETRY_SECONDS
+                 and self.feed.newer_than(self.data.get("shared_at") or 0, SHARED_MAX_AGE, now))
+        if not self.busy and (force or newer or (now - self.at > CACHE_SECONDS and now - self.tried > RETRY_SECONDS)):
             self.busy, self.tried = True, now
             threading.Thread(target=self._update, daemon=True, name="dungeons-read").start()
 

@@ -24,6 +24,9 @@ inside the game window (the game's sign-in is used, nothing is copied out):
   /api/player/publicprofile/<leader>   a leader's public profile, only for squadrons the
                                        rankings did not cover (capped)
 No socket messages are sent; nothing is bought, upgraded or changed.
+
+Everything but your own squadron is the same for every player, so while the shared copy
+(shared.py) is at most 30 hours old only your own squadron is read from the game window.
 """
 from __future__ import annotations
 
@@ -36,6 +39,8 @@ HERE = Path(__file__).resolve()
 PANEL = HERE.with_name("squads_panel.html")
 API_BASE = "https://steamgame.stellarodyssey.app"
 CACHE_SECONDS = 24 * 3600    # buildings and stations change slowly: read once a day (Refresh reads now)
+SHARED_MAX_AGE = 1.25 * 24 * 3600   # use the shared squadron list while it is at most this old
+SHARED_KEYS = ("list", "stations", "ranks", "rank_keys", "profiles", "profiles_skipped")
 PROFILE_CAP = 60             # most leader profiles fetched in one read
 
 STATION_PCT = 5              # per parked station: credits+resources, battling+gathering XP
@@ -90,6 +95,7 @@ READ_EXPR = r"""(async()=>{
              Object.keys(dn).filter(k=>ds[k+'Runs']&&typeof ds[k+'Runs'].highest==='number')
                .map(k=>({name:dn[k],level:ds[k+'Runs'].highest}))),
            stations:st.length?st.filter(t=>t&&t.system_parked).length:null};}}
+  if(!%(live)s) return {ok:true,own,errors,now:Date.now()/1000};
   const al=await tryget('/api/squadrons/all');
   const list=((al&&(al.squadronList||al.squadrons||al.results))||(Array.isArray(al)?al:[])).map(q=>({
     name:q.name,members:Array.isArray(q.members)?q.members.length:(typeof q.members==='number'?q.members:null),
@@ -126,7 +132,9 @@ READ_EXPR = r"""(async()=>{
 })()"""
 
 
-def read_squads(port: int | None = None, user_data: str | None = None) -> dict:
+def read_squads(port: int | None = None, user_data: str | None = None, shared: dict | None = None) -> dict:
+    """Every squadron from the game server, or with ``shared`` only your own squadron from
+    the game window, merged with the shared copy."""
     from . import cdp as cdplib
     p = cdplib.find_port(user_data, port)
     if not p:
@@ -138,12 +146,16 @@ def read_squads(port: int | None = None, user_data: str | None = None) -> dict:
     try:
         cats = [c for c in RANKED if SQUAD_DUNGEONS or not c.endswith("dungeons")]
         expr = READ_EXPR % {"base": json.dumps(API_BASE), "cats": json.dumps(cats), "cap": PROFILE_CAP,
-                            "dungeons": json.dumps(DUNGEONS if SQUAD_DUNGEONS else {})}
+                            "dungeons": json.dumps(DUNGEONS if SQUAD_DUNGEONS else {}),
+                            "live": "false" if shared else "true"}
         data = s.evaluate(expr, timeout=90.0)
     finally:
         s.close()
     if not isinstance(data, dict) or not data.get("ok"):
         raise cdplib.CDPError(f"Could not read squadrons: {data!r}")
+    if shared:
+        data.update({k: shared.get(k) for k in SHARED_KEYS if k in shared})
+        data["shared_at"] = shared["generated_at"]
     return data
 
 
@@ -351,6 +363,8 @@ class SquadsAddon(Addon):
         folder.mkdir(parents=True, exist_ok=True)
         self.save = folder / "last_read.json"
         self.history = folder / "history.jsonl"
+        from .shared import SharedFeed
+        self.feed = SharedFeed("squads.json", "list", folder, enabled=not getattr(ctx.args, "no_shared_data", False))
         try:
             self.data = json.loads(self.save.read_text(encoding="utf-8"))
             self.at = float(self.data.get("now") or self.save.stat().st_mtime)
@@ -364,7 +378,8 @@ class SquadsAddon(Addon):
 
     def _read(self):
         r = self.reader
-        return read_squads(getattr(r, "port", None) or getattr(r, "port_arg", None), getattr(r, "user_data", None))
+        return read_squads(getattr(r, "port", None) or getattr(r, "port_arg", None), getattr(r, "user_data", None),
+                           shared=self.feed.fresh(SHARED_MAX_AGE))
 
     def _update(self):
         try:
@@ -386,7 +401,9 @@ class SquadsAddon(Addon):
     def _kick(self, force):
         """Start a background read if one is due. Call with the lock held."""
         now = time.time()
-        due = force or (now - self.at > CACHE_SECONDS and now - self.tried > 120)
+        newer = (self.data is not None and now - self.tried > 120
+                 and self.feed.newer_than(self.data.get("shared_at") or 0, SHARED_MAX_AGE, now))
+        due = force or newer or (now - self.at > CACHE_SECONDS and now - self.tried > 120)
         if due and not self.busy:
             self.busy, self.tried = True, now
             threading.Thread(target=self._update, daemon=True, name="squads-read").start()

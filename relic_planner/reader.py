@@ -5,6 +5,8 @@ What it does, all from inside the game window over the local DevTools port:
     and how much you hold of the currencies and materials that upgrades cost;
   * fetches the entrance list and your solo dungeon logs with the same GET requests the
     game's Dungeons page makes, so the game's own sign-in is used and nothing is copied out.
+    With a recent shared entrance list (see shared.py) the entrance list is not fetched; the
+    page checks its hashed run and Voyager lists against your player id instead.
 
 It never sends socket messages, never enters a dungeon, never clicks or types.
 Your player id is only compared inside the page; it is not returned.
@@ -47,7 +49,13 @@ READ_EXPR = r"""(async()=>{
     o.already_ran=!!(uid&&Array.isArray(o.runners)&&o.runners.includes(uid));
     delete o.voyager_discovered_by; delete o.runners; return o;};
   let dungeons=[], logs=[], errors=[];
-  try{dungeons=((await get('/api/dungeons/solodungeons')).dungeons||[]).map(strip)}catch(e){errors.push(String(e))}
+  const shared=%(shared)s;
+  const H=async t=>{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));
+    return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('').slice(0,16)};
+  if(shared){for(const d of shared){const o=Object.assign({},d), h=uid&&o._id?await H(o._id+':'+uid):null;
+      o.runners=h&&(o.ran_by||[]).includes(h)?[uid]:[]; o.voyager_discovered_by=h&&o.voyager_by===h?uid:null;
+      delete o.ran_by; delete o.voyager_by; dungeons.push(strip(o));}}
+  else try{dungeons=((await get('/api/dungeons/solodungeons')).dungeons||[]).map(strip)}catch(e){errors.push(String(e))}
   for(let page=1;page<=%(pages)d;page++){
     try{const d=await get('/api/dungeons/solodungeonlogs?page='+page+'&limit=50&sortBy=completedAt&descending=true');
       const rows=d.logs||d.rows||d.results||d.data||(Array.isArray(d)?d:[]);
@@ -68,7 +76,22 @@ READ_EXPR = r"""(async()=>{
 })()"""
 
 
-def read_game(port: int | None = None, user_data: str | None = None, log_pages: int = 4) -> dict:
+def mark_ran_from_logs(data: dict) -> None:
+    """A shared entrance list can be up to an hour old, so an entrance you ran since then is
+    found in your own logs: same modifiers and weakness, finished while it was open."""
+    logs = data.get("logs") or []
+    for d in data.get("dungeons") or []:
+        if d.get("already_ran"):
+            continue
+        key = (d.get("reward_modifier"), d.get("difficulty_modifier"), d.get("boss_weakness"))
+        lo, hi = d.get("spawnAt") or 0, d.get("closesAt") or float("inf")
+        if any((l.get("reward_modifier"), l.get("difficulty_modifier"), l.get("boss_weakness")) == key
+               and lo <= (l.get("completedAt") or 0) <= hi for l in logs):
+            d["already_ran"] = True
+
+
+def read_game(port: int | None = None, user_data: str | None = None, log_pages: int = 4,
+              shared: list | None = None) -> dict:
     p = cdplib.find_port(user_data, port)
     if not p:
         raise cdplib.CDPError("Stellar Odyssey is not running (no DevTools port found)")
@@ -79,12 +102,15 @@ def read_game(port: int | None = None, user_data: str | None = None, log_pages: 
     try:
         from .upgrades import RADIATION_COSTS
         mats = sorted({r for c in RADIATION_COSTS.values() for r in c} - {"credits", "cosmic_dust"})
-        expr = READ_EXPR % {"base": json.dumps(API_BASE), "pages": int(log_pages), "mats": json.dumps(mats)}
+        expr = READ_EXPR % {"base": json.dumps(API_BASE), "pages": int(log_pages), "mats": json.dumps(mats),
+                            "shared": json.dumps(shared) if shared else "null"}
         data = s.evaluate(expr, timeout=20.0)
     finally:
         s.close()
     if not isinstance(data, dict) or not data.get("ok"):
         raise cdplib.CDPError(f"Could not read the game: {data!r}")
+    if shared:
+        mark_ran_from_logs(data)
     return data
 
 

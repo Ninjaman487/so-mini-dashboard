@@ -38,11 +38,17 @@ and replace the old one. Your saved history is kept.
 - **Dungeons** (relic planner): which solo dungeon entrances pay the most relics and dungeon
   powers today, with coordinates, distances, an upgrade what-if and a relic tracker. Tick
   entrances in the Plan column to plan your own picks; **Auto** goes back. A replay player
-  steps through your recent runs round by round. Open **Dungeons > Solo** in the game once
-  first so it has your stats.
+  steps through your recent runs round by round. It updates once an hour; **Refresh** reads
+  now. Open **Dungeons > Solo** in the game once first so it has your stats.
 - **Squad Bonuses**: what every squadron gives its members (parked stations, Amplifier,
-  Trainer, Barracks, Forge), with your squadron's rank and a breakdown by source. It reads
-  every squadron once a day; **Refresh** reads now.
+  Trainer, Barracks, Forge), with your squadron's rank and a breakdown by source. It updates
+  once a day; **Refresh** reads now.
+
+The open dungeon entrances and the squadron list are the same for everyone, so a shared copy
+is published on this repository's `data` branch. The dashboard checks it once an hour and
+reads them from the game server itself only when the copy is old (over 75 minutes for
+entrances, 30 hours for squadrons). Your own stats, runs and squadron are always read from
+your own game.
 
 **Compact** gives a narrow layout for a side monitor. **Alerts** turns on desktop
 notifications when a queue finishes or a timer runs out.
@@ -52,8 +58,9 @@ notifications when a queue finishes or a timer runs out.
 Everything stays on your PC. The page is served only to your own computer
 (`127.0.0.1:8766`). Market prices, leaderboards, dungeon data and squadron lists are read with the same
 requests the game itself makes, using the game's own sign-in; your login is never read or
-copied. The only other connection is a check for new releases on GitHub a few times a day
-(turn it off with `--no-update-check`). Saved history is in `%LOCALAPPDATA%\SOMiniDashboard`.
+copied. The only other connections are to GitHub: a check for new releases a few times a
+day (turn it off with `--no-update-check`) and the shared entrance and squadron list once an
+hour (turn it off with `--no-shared-data`). Nothing is uploaded. Saved history is in `%LOCALAPPDATA%\SOMiniDashboard`.
 
 ## Troubleshooting
 
@@ -74,7 +81,7 @@ python -m stellar_dashboard --open
 
 Options: `--port`, `--poll` (seconds between reads), `--no-market`, `--market-minutes`,
 `--game-port` / `--user-data` (if the game is not found), `--data` (history folder),
-`--no-update-check`, `--version`. `python -m relic_planner` prints the dungeon plan in the
+`--no-update-check`, `--no-shared-data`, `--version`. `python -m relic_planner` prints the dungeon plan in the
 terminal instead.
 
 Tests: `python -m pytest -q tests`. Build the exe: `pip install pyinstaller`, then

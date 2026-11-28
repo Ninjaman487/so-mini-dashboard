@@ -199,3 +199,25 @@ def test_powers_per_room_and_failed_level():
     run = RunResult(start_level=10, levels_cleared=[10], failed_level=11, failed_cleared_types=["gather"])
     d = {"steps": [{"type": "battle"}, {"type": "gather"}, {"type": "craft"}, {"type": "boss"}]}
     assert for_run(run, d) == {"obsidian": 4, "ivory": 2 + 2, "iron": 2, "onyx": 0}
+
+
+def test_shared_entrance_marked_ran_from_own_logs():
+    from relic_planner.reader import mark_ran_from_logs
+    d = {"dungeons": [{"reward_modifier": 10, "difficulty_modifier": -5, "boss_weakness": "fire",
+                       "spawnAt": 100, "closesAt": 200, "already_ran": False},
+                      {"reward_modifier": 10, "difficulty_modifier": -5, "boss_weakness": "fire",
+                       "spawnAt": 300, "closesAt": 400, "already_ran": False}],
+         "logs": [{"reward_modifier": 10, "difficulty_modifier": -5, "boss_weakness": "fire", "completedAt": 150}]}
+    mark_ran_from_logs(d)
+    assert [x["already_ran"] for x in d["dungeons"]] == [True, False]
+
+
+def test_shared_feed_freshness(tmp_path):
+    import json
+    from relic_planner.shared import SharedFeed
+    (tmp_path / "shared_dungeons.json").write_text(json.dumps({"format": 1, "generated_at": 1000, "dungeons": []}))
+    f = SharedFeed("dungeons.json", "dungeons", tmp_path, enabled=False)
+    assert f.fresh(4500, now=5000) is not None and f.fresh(3600, now=5000) is None
+    assert f.newer_than(900, 4500, now=5000) and not f.newer_than(1000, 4500, now=5000)
+    (tmp_path / "shared_bad.json").write_text(json.dumps({"format": 2, "generated_at": 1, "dungeons": []}))
+    assert SharedFeed("bad.json", "dungeons", tmp_path, enabled=False).doc is None
