@@ -1,5 +1,5 @@
-import relic_planner.squads as S
-from relic_planner.squads import barracks_pct, build, dungeon_pct
+import squads.squads as S
+from squads.squads import barracks_pct, build, dungeon_pct
 
 
 def test_barracks_curve_matches_game():
@@ -58,7 +58,7 @@ def _dungeons_on():
 
 
 def test_history_keeps_last_read_per_day(tmp_path):
-    from relic_planner.squads import load_history, record_history
+    from squads.squads import load_history, record_history
     base = {"own": {"name": "A", "buildings": [{"name": "Amplifier", "level": 1}]}, "list": [{"name": "B"}], "stations": []}
     p = tmp_path / "h.jsonl"
     record_history(p, dict(base, now=86400 * 10))
@@ -72,7 +72,7 @@ def test_history_keeps_last_read_per_day(tmp_path):
 
 
 def test_unlisted_squads_are_marked_and_unranked(tmp_path):
-    from relic_planner.squads import load_history, record_history
+    from squads.squads import load_history, record_history
     data = {"list": [{"name": "A"}, {"name": "B"}], "stations": [{"owner": "Ghost", "parked": True}],
             "ranks": {"squadronamplifier": [{"squadron": "Ghost", "value": 99}, {"squadron": "A", "value": 5}]}}
     rows = {r["name"]: r for r in build(data)["squads"]}
@@ -86,7 +86,7 @@ def test_unlisted_squads_are_marked_and_unranked(tmp_path):
 
 def test_shared_copy_has_no_player_data_and_same_totals():
     import json
-    from relic_planner.squads import from_shared, to_shared
+    from squads.squads import from_shared, to_shared
     data = {"list": [{"name": "Alpha", "members": 8, "max_members": 8, "leader": "alice", "reputation": 5,
                       "buildings": [{"name": "Amplifier", "level": 12}, {"name": "Trainer", "level": 7}]}],
             "stations": [{"owner": "Alpha", "name": "S1", "system": "X", "parked": True}],

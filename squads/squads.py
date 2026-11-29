@@ -137,7 +137,7 @@ READ_EXPR = r"""(async()=>{
 def read_squads(port: int | None = None, user_data: str | None = None, shared: dict | None = None) -> dict:
     """Every squadron from the game server, or with ``shared`` only your own squadron from
     the game window, merged with the shared copy."""
-    from . import cdp as cdplib
+    from relic_planner import cdp as cdplib
     p = cdplib.find_port(user_data, port)
     if not p:
         raise cdplib.CDPError("Stellar Odyssey is not running (no DevTools port found)")
@@ -379,7 +379,7 @@ class SquadsAddon(Addon):
         folder.mkdir(parents=True, exist_ok=True)
         self.save = folder / "last_read.json"
         self.history = folder / "history.jsonl"
-        from .shared import SharedFeed
+        from relic_planner.shared import SharedFeed
         self.feed = SharedFeed("squads.json", "squads", folder, enabled=not getattr(ctx.args, "no_shared_data", False))
         try:
             self.data = json.loads(self.save.read_text(encoding="utf-8"))

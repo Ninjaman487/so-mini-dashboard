@@ -26,8 +26,8 @@ subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "
                 "--add-data", f"stellar_dashboard/page.html{sep}stellar_dashboard",
                 "--add-data", f"relic_planner/dungeons_panel.html{sep}relic_planner",
                 "--hidden-import", "relic_planner.dashboard",
-                "--add-data", f"relic_planner/squads_panel.html{sep}relic_planner",
-                "--hidden-import", "relic_planner.squads",
+                "--add-data", f"squads/squads_panel.html{sep}squads",
+                "--hidden-import", "squads.squads",
                 "--hidden-import", "relic_planner.replay_view",
                 "--hidden-import", "relic_planner.shared",
                 "launcher.py"], cwd=ROOT, check=True)
