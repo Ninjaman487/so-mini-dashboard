@@ -111,3 +111,22 @@ def test_update_check_compares_versions_numerically():
     assert u.state()["newer"]
     u.latest = "v1.0.0"
     assert not u.state()["newer"]
+
+
+def test_api_market_rows_take_the_newest_hour():
+    from stellar_dashboard.api import market_rows
+    rows = market_rows({"orders": [{"currency": "dark matter", "prices": [{"hour": 100, "buy": 1, "sell": 2},
+                                                                         {"hour": 200, "buy": 3, "sell": 4}]},
+                                   {"currency": "gold", "prices": []}]})
+    assert rows == {"dark_matter": {"ok": True, "at": 200.0, "source": "api",
+                                    "buy": [{"price": 3}], "sell": [{"price": 4}]}}
+
+
+def test_api_key_is_saved_protected_and_removed(tmp_path):
+    from stellar_dashboard.api import KeyFile
+    k = KeyFile(tmp_path / "api_key")
+    k.save("secret-123")
+    assert b"secret-123" not in (tmp_path / "api_key").read_bytes() or __import__("os").name != "nt"
+    assert KeyFile(tmp_path / "api_key").load() == "secret-123"
+    k.save(None)
+    assert k.load() is None

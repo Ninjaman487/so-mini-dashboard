@@ -80,10 +80,14 @@ def seen_logs(capture) -> list:
 
 
 def read_game(port: int | None = None, user_data: str | None = None, capture=None,
-              shared: list | None = None, shared_at: float | None = None) -> dict:
-    """Your stats from the game window, with the entrance list and logs the game itself loaded."""
+              shared: list | None = None, shared_at: float | None = None, api=None) -> dict:
+    """Your stats from the game window, with the newest entrance list: seen in the game, the API or shared."""
     at, seen = capture.get("/api/dungeons/solodungeons") if capture else (None, None)
     seen = seen.get("dungeons") if isinstance(seen, dict) else None
+    api_at, api_list = api.get("/public/solodungeons") if api else (None, None)
+    api_list = api_list.get("dungeons") if isinstance(api_list, dict) else api_list
+    if isinstance(api_list, list) and api_list and (api_at or 0) > (shared_at or 0):
+        shared, shared_at = api_list, api_at
     if seen and shared and (shared_at or 0) > at:
         seen = None
     p = cdplib.find_port(user_data, port)

@@ -95,7 +95,7 @@ class DungeonsAddon(Addon):
         doc = self.feed.fresh(SHARED_MAX_AGE)
         data = read_game(getattr(r, "port", None) or getattr(r, "port_arg", None), getattr(r, "user_data", None),
                          capture=cap, shared=doc["dungeons"] if doc else None,
-                         shared_at=doc["generated_at"] if doc else None)
+                         shared_at=doc["generated_at"] if doc else None, api=getattr(r, "api", None))
         data["shared_at"] = doc["generated_at"] if doc and not data.get("seen_at") else None
         self._voyager(data, live=bool(data.get("seen_at")))
         self.replays.add_raw([{"replay": d} for d in seen_replays(cap)])
@@ -125,6 +125,8 @@ class DungeonsAddon(Addon):
         newer = (self.data is not None and now - self.at > RETRY_SECONDS
                  and self.feed.newer_than(self.data.get("shared_at") or 0, SHARED_MAX_AGE, now))
         newer = newer or bool(cap and cap.newest(("/api/dungeons/",)) > max(self.at, self.tried))
+        api = getattr(self.reader, "api", None)
+        newer = newer or bool(api and (api.get("/public/solodungeons")[0] or 0) > max(self.at, self.tried))
         if not self.busy and (force or newer or (now - self.at > CACHE_SECONDS and now - self.tried > RETRY_SECONDS)):
             self.busy, self.tried = True, now
             threading.Thread(target=self._update, args=(bool(force),), daemon=True, name="dungeons-read").start()

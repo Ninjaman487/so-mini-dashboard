@@ -169,6 +169,7 @@ body.compact header { gap:8px; margin-bottom:8px; }
     <section data-view="market" hidden>
       <div class="card"><h2>Market prices</h2>
         <p class="sub" id="marketsub"></p>
+        <div class="tools"><button class="btn" id="apikey">Game API key</button> <span class="mut" id="apistate"></span></div>
         <div id="markettable"></div>
 </div>
     </section>
@@ -459,7 +460,11 @@ function renderLab() {
 function renderMarket() {
   const m = S.market;
   if (!m.enabled) { $("marketsub").textContent = "Market prices are off (started with --no-market)."; $("markettable").innerHTML = ""; return; }
-  $("marketsub").textContent = "Prices update when you look at a resource on the game's Market page.";
+  const A = S.api || {}, st = (A.status || {})["/public/market"];
+  $("marketsub").textContent = A.set ? "Prices from the game API every hour, and from the game's Market page."
+    : "Prices update when you look at a resource on the game's Market page.";
+  $("apistate").textContent = A.set ? (st && st !== "ok" ? `API: ${st}` : "Key set.") : "";
+  $("apikey").textContent = A.set ? "Change API key" : "Game API key";
   const rows = Object.keys(m.rows).map(k => ({k, g:groupOf(k), val:0, v:0}));
   if (!rows.length) { $("markettable").innerHTML = `<div class="empty">${S.game.ok ? "No prices yet. Open the Market in the game." : esc(gameHint())}</div>`; return; }
   const cell = (r, f) => { const x = m.rows[r.k]; return x && x.ok ? f(x) : ""; };
@@ -475,6 +480,13 @@ function renderMarket() {
     {h:"Sell depth", f:r => cell(r, x => short(x.sell?.[0]?.quantity))},
     {h:"Updated", f:r => esc(ago(m.rows[r.k].at)) + (m.rows[r.k].stale_error ? ' <span class="flag bad">stale</span>' : "")}], "game", false);
 }
+
+$("apikey").onclick = async () => {
+  const key = prompt("Paste your Stellar Odyssey API key. Leave it empty to remove it.");
+  if (key === null) return;
+  const r = await api("/api/key", {method:"POST", body:JSON.stringify({key})}).catch(e => ({ok:false, why:e.message}));
+  if (!r.ok) alert(r.why || "Could not save the key.");
+};
 
 // ---------- skills and account
 const SKILLS = [["battle", "Battling"], ["gather", "Gathering"], ["craft", "Crafting"], ["explore", "Exploring"]];

@@ -95,7 +95,13 @@ def make_handler(reader: GameReader, token: str, port: int, addons=(), updates=N
                 body = json.loads(self.rfile.read(min(n, 65536)) or b"{}")
             except json.JSONDecodeError:
                 body = {}
-            if path == "/api/market/list":
+            if path == "/api/key" and reader.api:
+                try:
+                    reader.api.set_key(str(body.get("key") or "")[:200])
+                    self._json({"ok": True})
+                except OSError as e:
+                    self._json({"ok": False, "why": str(e)})
+            elif path == "/api/market/list":
                 reader.set_market_list([str(x) for x in body.get("names") or []])
                 self._json({"ok": True})
             else:

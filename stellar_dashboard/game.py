@@ -6,6 +6,7 @@ import time
 from collections import deque
 
 from . import cdp as cdplib
+from .api import GameAPI, market_rows
 from .capture import API_BASE, Capture
 from .history import History
 
@@ -142,6 +143,7 @@ class GameReader(threading.Thread):
         self.saved = History(data_dir) if data_dir else None
         self.leaderboards: dict = {}
         self.capture = Capture(port, user_data)
+        self.api = GameAPI(data_dir) if data_dir else None
         self.stop = threading.Event()
 
     # -- connection
@@ -168,6 +170,8 @@ class GameReader(threading.Thread):
     # -- loop
     def run(self):
         self.capture.start()
+        if self.api:
+            self.api.start()
         last_hist = 0.0
         while not self.stop.is_set():
             t0 = time.time()
@@ -207,11 +211,15 @@ class GameReader(threading.Thread):
             self.stop.wait(max(0.5, wait - (time.time() - t0)))
 
     def _market_step(self, s, now):
+        _, body = self.api.get("/public/market") if self.api else (None, None)
+        api = market_rows(body) if body else {}
         for name in self.market_list:
             at, d = self.capture.get(f"/api/market/listings/{name}")
-            if not isinstance(d, dict) or at <= (self.market.get(name) or {}).get("at", 0):
+            r = dict(market_row(d), at=at) if isinstance(d, dict) else None
+            if name in api and (not r or api[name]["at"] > r["at"]):
+                r = api[name]
+            if not r or r["at"] <= (self.market.get(name) or {}).get("at", 0):
                 continue
-            r = dict(market_row(d), at=at)
             with self.lock:
                 self.market[name] = r
             if self.saved:
@@ -273,7 +281,8 @@ class GameReader(threading.Thread):
             if price and r:
                 income[k] = r * price
         out = {"game": data, "market": {"rows": market, "enabled": self.market_enabled, "list": mlist},
-               "rates": rates, "income": income, "leaderboards": boards}
+               "rates": rates, "income": income, "leaderboards": boards,
+               "api": self.api.state() if self.api else None}
         if self.saved:
             out["skills"] = self.saved.skill_view(data.get("timers") or {})
             out["trends"] = self.saved.price_trends()

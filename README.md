@@ -34,15 +34,17 @@ and replace the old one. Your saved history is kept.
 - **Squad Bonuses**: what every squadron gives its members, by source.
 
 The dashboard sends no requests to the game server. Entrances and squadrons also come from a
-shared copy on this repository's `data` branch.
+shared copy on this repository's `data` branch. With your game API key (**Market > Game API
+key**), market prices and entrances also come from the official API once an hour. The key is
+kept encrypted for your Windows account.
 
 **Compact** gives a narrow layout. **Alerts** turns on desktop notifications.
 
 ## Privacy
 
 The page is served only to your own computer (`127.0.0.1:8766`). The only other connections
-are to GitHub: the release check (`--no-update-check`) and the shared list
-(`--no-shared-data`). Nothing is uploaded. Saved history is in `%LOCALAPPDATA%\SOMiniDashboard`.
+are to GitHub (the release check, `--no-update-check`, and the shared list, `--no-shared-data`)
+and, with a key, the official game API. Nothing is uploaded. Saved history is in `%LOCALAPPDATA%\SOMiniDashboard`.
 
 ## Troubleshooting
 
