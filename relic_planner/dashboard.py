@@ -20,6 +20,18 @@ def _json(obj, code=200):
     return json.dumps(obj, separators=(",", ":"), default=str).encode(), "application/json", code
 
 
+STAT_KEYS = ("stats", "powerups", "setup", "relics")
+
+
+def keep_stats(data: dict, old: dict | None):
+    """A read without solo stats keeps the last ones seen, with when they were read."""
+    if data.get("stats"):
+        data["stats_at"] = data.get("now") or time.time()
+    elif old and old.get("stats"):
+        data.update({k: old.get(k) for k in STAT_KEYS})
+        data["stats_at"] = old.get("stats_at") or old.get("now")
+
+
 class DungeonsAddon(Addon):
     name = "dungeons"
 
@@ -56,6 +68,8 @@ class DungeonsAddon(Addon):
             self.data = json.loads(self.saved.read_text(encoding="utf-8"))
             self.at = float(self.data.get("now") or self.saved.stat().st_mtime)
             self.recorded = self.data.get("now")
+            if self.data.get("stats"):
+                self.data.setdefault("stats_at", self.at)
         except (OSError, ValueError, TypeError, AttributeError):
             self.data = None
         files = [Path(ctx.args.import_replays)] if getattr(ctx.args, "import_replays", None) else []
@@ -104,6 +118,7 @@ class DungeonsAddon(Addon):
     def _update(self, live: bool = False):
         try:
             data = self._read(live)
+            keep_stats(data, self.data)
             with self.lock:
                 self.data, self.error, self.at = data, None, float(data.get("now") or time.time())
             try:

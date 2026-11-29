@@ -51,6 +51,7 @@ tr.dg-off td { color:var(--muted); }
   <div class="card">
     <div class="dg-bar"><h2 style="flex:1">Solo dungeons</h2>
       <span class="mut" id="dgread"></span><button class="btn" id="dgdetail">Details: off</button><button class="btn" id="dgrefresh">Refresh</button></div>
+    <p class="sub">Changed gear, pets or upgrades? Open Dungeons &gt; Solo in the game, then press Refresh.</p>
     <div id="dgmsg"></div>
     <div class="dg-lim"><b>Max travel</b>
       <label>from you <input id="dgmaxhere" type="number" min="0" step="500" placeholder="any"> ly</label>
@@ -104,10 +105,11 @@ const ly = v => v == null ? '<span class="mut">?</span>' : short(Math.round(v)) 
 let poll = null;
 function stamp() {
   if (!V) return;
-  const ago = V.read_at ? Math.max(0, Date.now() / 1000 - V.read_at) : null;
-  const when = ago == null ? "" : ago < 60 ? "just now" : ago < 3600 ? Math.round(ago / 60) + " min ago"
-    : new Date(V.read_at * 1000).toLocaleString([], {weekday:"short", hour:"numeric", minute:"2-digit"});
-  $("dgread").textContent = (when ? "Updated " + when : "") + (V.updating ? (when ? " · " : "") + "updating…" : "");
+  const when = t => { if (!t) return ""; const a = Math.max(0, Date.now() / 1000 - t);
+    return a < 60 ? "just now" : a < 3600 ? Math.round(a / 60) + " min ago"
+      : new Date(t * 1000).toLocaleString([], {weekday:"short", hour:"numeric", minute:"2-digit"}); };
+  const u = when(V.read_at), st = when(V.stats_at);
+  $("dgread").textContent = (u ? "Updated " + u : "") + (st ? ` · Stats from ${st}` : "") + (V.updating ? " · updating…" : "");
 }
 async function load(refresh) {
   if (busy) { again = true; return; } busy = true; again = false;

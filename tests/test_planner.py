@@ -207,3 +207,15 @@ def test_shared_feed_freshness(tmp_path):
     assert f.newer_than(900, 4500, now=5000) and not f.newer_than(1000, 4500, now=5000)
     (tmp_path / "shared_bad.json").write_text(json.dumps({"format": 2, "generated_at": 1, "dungeons": []}))
     assert SharedFeed("bad.json", "dungeons", tmp_path, enabled=False).doc is None
+
+
+def test_read_without_stats_keeps_the_last_ones():
+    from relic_planner.dashboard import keep_stats
+    old = {"now": 100, "stats": {"a": 1}, "setup": {"b": 2}, "powerups": {}, "relics": 5}
+    keep_stats(old, None)
+    new = {"now": 200, "stats": None}
+    keep_stats(new, old)
+    assert new["stats"] == {"a": 1} and new["relics"] == 5 and new["stats_at"] == 100
+    fresh = {"now": 300, "stats": {"a": 2}}
+    keep_stats(fresh, new)
+    assert fresh["stats_at"] == 300

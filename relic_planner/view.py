@@ -36,7 +36,8 @@ def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
           max_station: float | None = None, predictions: list[dict] | None = None,
           chosen: list[str] | None = None) -> dict:
     stats = data.get("stats")
-    out = {"ok": bool(stats), "read_at": data.get("now") or time.time(), "errors": data.get("errors") or []}
+    out = {"ok": bool(stats), "read_at": data.get("now") or time.time(), "stats_at": data.get("stats_at"),
+           "errors": data.get("errors") or []}
     if not stats:
         out["why"] = "Open Dungeons > Solo in the game once so it loads your solo stats."
         return out
