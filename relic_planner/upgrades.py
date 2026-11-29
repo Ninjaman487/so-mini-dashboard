@@ -1,21 +1,4 @@
-"""What-if for Dungeon Setup upgrades: how many more relics each one would bring.
-
-Upgrade effects (wiki "Dungeon Formulas", checked against recorded replays, where
-final = base x (1 + boost/100) x (1 + tier/100) to the unit):
-  battling  boost/tier -> damage and HP (battle and boss rooms)
-  gathering boost/tier -> gather power
-  crafting  boost/tier -> craft power
-  exploring boost/tier -> explore power
-  radiation protection, per activity -> 10 protection per point (wiki; not yet seen in a replay
-  because yours are all at 0). Boss rooms use the battling value.
-
-Costs:
-  boost: quantum cores; tier: that activity's dungeon power; both cost
-    T(to) - T(from) with T(n) = n(n+1)(n+2)/6
-  radiation: base/4 x points x (from + to + 3) of each listed resource.
-
-Read-only: this only calculates. You buy upgrades yourself in the game.
-"""
+"""What-if for Dungeon Setup upgrades."""
 from __future__ import annotations
 
 import copy
@@ -77,7 +60,7 @@ def cost(setup: dict, up: Upgrade) -> dict[str, int]:
 
 
 def affordable(price: dict[str, int], wallet: dict[str, float], setup: dict) -> bool | None:
-    """True/False, or None when we could not read how much you hold of something."""
+    """True/False, or None when the amount held is unknown."""
     for res, n in price.items():
         have = wallet.get(res)
         if have is None:

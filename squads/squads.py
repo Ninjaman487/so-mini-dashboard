@@ -1,35 +1,4 @@
-"""Squad Bonuses tab: the bonuses every squadron gives its members, by source and total. Read-only.
-
-Bonus sources:
-  * Space stations: every station a squadron has parked on a system gives its members
-    +5% credits and resources and +5% battling and gathering XP, everywhere.
-  * Amplifier: +2% credits (battling) and resources (gathering) per level. Blocked in systems
-    another squadron claimed.
-  * Trainer: +1% battling and gathering XP per level.
-  * Barracks: battling boost against NPCs, +5%/level for levels 1-10, +3% for 11-20, +2% after.
-    Blocked in systems another squadron claimed.
-  * Forge: +3% chance per level of a +50% crafting XP bonus, +3% dungeon crafting power, and
-    Craftron 3000 XP x (1 + 3% x level).
-  * Headquarters: Battlefield squadron badge pool x (level + 1), plus 1,000 badges per level a day.
-  * Squadron dungeons (highest level cleared: +5%/level to 5, +4% to 10, +3% to 20, +2% after):
-    Obsidian Bastion battling XP and credits, Ivory Caves gathering XP and resources, Iron
-    Graveyard crafting XP and Craftron 3000 XP, Onyx Horizon exploring XP and cosmic dust. They
-    keep working in systems another squadron claimed.
-
-Reads, with the same GET requests the game's Squadrons, Atlas and Rankings pages make, from
-inside the game window (the game's sign-in is used, nothing is copied out):
-  /api/squadrons/all                   the squadron list
-  /api/squadrons/allspacestations      every parked station
-  /api/rankings/player/squadron<bldg>  building rankings
-  /api/player/publicprofile/<leader>   a leader's public profile, only for squadrons the
-                                       rankings did not cover (capped)
-No socket messages are sent; nothing is bought, upgraded or changed.
-
-Squadron sizes and bonus building levels are the same for every player, so while the shared
-copy (shared.py) is at most 30 hours old only your own squadron is read from the game window.
-The shared copy holds no player names: per squadron only its member count, parked station
-count and bonus building levels.
-"""
+"""Squad Bonuses tab."""
 from __future__ import annotations
 
 import json
@@ -39,18 +8,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve()
 PANEL = HERE.with_name("squads_panel.html")
-API_BASE = "https://steamgame.stellarodyssey.app"
-CACHE_SECONDS = 24 * 3600    # buildings and stations change slowly: read once a day (Refresh reads now)
-SHARED_MAX_AGE = 1.25 * 24 * 3600   # use the shared squadron list while it is at most this old
-PROFILE_CAP = 60             # most leader profiles fetched in one read
+CACHE_SECONDS = 24 * 3600
+SHARED_MAX_AGE = 1.25 * 24 * 3600
 
 STATION_PCT = 5              # per parked station: credits+resources, battling+gathering XP
 AMPLIFIER_PCT = 2            # per level: credits+resources
 TRAINER_PCT = 1              # per level: battling+gathering XP
 FORGE_PCT = 3                # per level: chance of +50% crafting XP, and dungeon crafting power
 BUILDINGS = ("Amplifier", "Trainer", "Barracks", "Forge", "headquarters", "Academy", "Storage")
-# Squadron dungeons are not released on Steam yet (the dev expects early 2027). Set to True once they are: the four dungeon
-# bonuses then count in the totals, and the tab shows the Squad Dungeons and Craft XP columns.
 SQUAD_DUNGEONS = False
 DUNGEONS = {"battling": "Obsidian Bastion", "gathering": "Ivory Caves", "crafting": "Iron Graveyard",
             "exploring": "Onyx Horizon"}
@@ -75,21 +40,14 @@ def barracks_pct(level: int) -> int:
     return t
 
 
-READ_EXPR = r"""(async()=>{
-  const base=%(base)s, errors=[];
-  const get=async(path)=>{const r=await fetch(base+path,{credentials:'include',method:'GET'});
-    if(!r.ok) throw new Error(path.split('?')[0]+' '+r.status); return r.json();};
-  const tryget=async p=>{try{return await get(p)}catch(e){errors.push(String(e.message||e));return null}};
-  const nm=v=>v==null?null:typeof v==='string'?v:(v.name||v.username||null);
+READ_EXPR = r"""(()=>{
   const lv=b=>({name:b&&b.name,level:typeof (b&&b.level)==='number'?b.level:null});
-  // Your own squadron, from the game's squadron store (name and buildings only).
   let app=null; const root=document.querySelector('#q-app');
   if(root&&root.__vue_app__) app=root.__vue_app__;
   if(!app){for(const n of document.querySelectorAll('body *')){if(n.__vue_app__){app=n.__vue_app__;break}}}
   let own=null;
   if(app&&app.config.globalProperties.$pinia){const s=app.config.globalProperties.$pinia.state.value;
     const Q=s.squadronStore||{};
-    // The player's squadron sits on whichever store holds a squadron object; only its name and buildings are read.
     let sq=null; for(const k in s){const v=s[k]; if(v&&v.squadron&&typeof v.squadron==='object'&&v.squadron.name){sq=v.squadron;break}}
     if(sq){const st=(Q.spaceStations||[]);
       const ds=(sq.dungeons&&sq.dungeons.statistics)||{}, dn=%(dungeons)s;
@@ -97,46 +55,72 @@ READ_EXPR = r"""(async()=>{
              Object.keys(dn).filter(k=>ds[k+'Runs']&&typeof ds[k+'Runs'].highest==='number')
                .map(k=>({name:dn[k],level:ds[k+'Runs'].highest}))),
            stations:st.length?st.filter(t=>t&&t.system_parked).length:null};}}
-  if(!%(live)s) return {ok:true,own,errors,now:Date.now()/1000};
-  const al=await tryget('/api/squadrons/all');
-  const list=((al&&(al.squadronList||al.squadrons||al.results))||(Array.isArray(al)?al:[])).map(q=>({
-    name:q.name,members:Array.isArray(q.members)?q.members.length:(typeof q.members==='number'?q.members:null),
-    max_members:typeof q.maxMembers==='number'?q.maxMembers:null,leader:nm(q.leader),
-    reputation:typeof q.reputation==='number'?q.reputation:null,
-    stations:Array.isArray(q.spaceStations)?q.spaceStations.length:(typeof q.spaceStations==='number'?q.spaceStations:null),
-    buildings:Array.isArray(q.buildings)?q.buildings.map(lv):null})).filter(q=>q.name);
-  const ss=await tryget('/api/squadrons/allspacestations');
-  const flat=o=>{const r={};for(const k in o||{}){const v=o[k];if(typeof v==='number'||typeof v==='boolean')r[k]=v}return r};
-  const stations=((ss&&(ss.spaceStations||ss.results))||(Array.isArray(ss)?ss:[])).map(t=>({
-    owner:nm(t.owner),name:t.name||null,system:t.system_parked?(t.system_parked.name||null):null,
-    x:t.system_parked?t.system_parked.coordinate_x:null,y:t.system_parked?t.system_parked.coordinate_y:null,
-    parked:!!t.system_parked,stats:flat(t)}));
-  const ranks={}, rank_keys={};
-  for(const cat of %(cats)s){ranks[cat]=[];
-    for(let page=1;page<=8;page++){
-      const d=await tryget('/api/rankings/player/'+cat+'?page='+page+'&rowsPerPage=50&sortBy=rank&descending=false&filter=&squadronOnly=false');
-      const rows=(d&&(d.results||d.rows))||[];
-      if(page===1&&rows[0]) rank_keys[cat]=Object.keys(rows[0]);
-      for(const r of rows) ranks[cat].push({squadron:nm(r.squadron),user:nm(r.user),
-        value:r.value&&typeof r.value==='object'?r.value.magnitude1:r.value});
-      if(rows.length<50||(d&&d.totalResults&&page*50>=d.totalResults)) break;}}
-  // Leader profiles, only for squadrons the rankings and the list left without building levels.
-  const known=new Set(); for(const c in ranks) if(c.startsWith('squadron')) for(const r of ranks[c]) if(r.squadron) known.add(r.squadron);
-  const profiles={}; let n=0;
-  for(const q of list){ if(n>=%(cap)d) break;
-    if(q.buildings||known.has(q.name)||!q.leader) continue; n++;
-    const p=await tryget('/api/player/publicprofile/'+encodeURIComponent(q.leader));
-    const sq=p&&(p.squadron||(p.data&&p.data.squadron));
-    if(sq) profiles[q.name]={buildings:(sq.buildings||[]).map(lv),
-      stations:typeof sq.spacestations==='number'?sq.spacestations:null}; }
-  return {ok:true,own,list,stations,ranks,rank_keys,profiles,profiles_skipped:Math.max(0,list.filter(q=>!q.buildings&&!known.has(q.name)&&q.leader).length-n),
-          errors,now:Date.now()/1000};
+  return {ok:true,own,errors:[],now:Date.now()/1000};
 })()"""
 
 
-def read_squads(port: int | None = None, user_data: str | None = None, shared: dict | None = None) -> dict:
-    """Every squadron from the game server, or with ``shared`` only your own squadron from
-    the game window, merged with the shared copy."""
+def _name(v):
+    return v if isinstance(v, str) or v is None else (v.get("name") or v.get("username")) if isinstance(v, dict) else None
+
+
+def _rows(d, *keys):
+    if isinstance(d, list):
+        return d
+    d = d if isinstance(d, dict) else {}
+    return next((d[k] for k in keys if isinstance(d.get(k), list)), [])
+
+
+def _lv(b):
+    b = b if isinstance(b, dict) else {}
+    return {"name": b.get("name"), "level": b["level"] if isinstance(b.get("level"), (int, float)) else None}
+
+
+def _count(v):
+    return len(v) if isinstance(v, list) else v if isinstance(v, (int, float)) else None
+
+
+def seen_squads(capture) -> dict:
+    """Squadron lists, stations, rankings and profiles the game itself loaded."""
+    _, al = capture.get("/api/squadrons/all")
+    lst = [{"name": q.get("name"), "members": _count(q.get("members")),
+            "max_members": q.get("maxMembers") if isinstance(q.get("maxMembers"), (int, float)) else None,
+            "leader": _name(q.get("leader")), "reputation": q.get("reputation") if isinstance(q.get("reputation"), (int, float)) else None,
+            "stations": _count(q.get("spaceStations")),
+            "buildings": [_lv(b) for b in q["buildings"]] if isinstance(q.get("buildings"), list) else None}
+           for q in _rows(al, "squadronList", "squadrons", "results") if isinstance(q, dict) and q.get("name")]
+    _, ss = capture.get("/api/squadrons/allspacestations")
+    stations = []
+    for t in _rows(ss, "spaceStations", "results"):
+        if not isinstance(t, dict):
+            continue
+        sp = t.get("system_parked") if isinstance(t.get("system_parked"), dict) else None
+        stations.append({"owner": _name(t.get("owner")), "name": t.get("name"), "system": sp and sp.get("name"),
+                         "x": sp and sp.get("coordinate_x"), "y": sp and sp.get("coordinate_y"), "parked": bool(sp),
+                         "stats": {k: v for k, v in t.items() if isinstance(v, (int, float, bool))}})
+    ranks = {}
+    for url, _, d in reversed(capture.find("/api/rankings/player/")):
+        cat = url.split("?")[0].rsplit("/", 1)[-1]
+        if cat in RANKED:
+            ranks.setdefault(cat, {})
+            for r in _rows(d, "results", "rows"):
+                if isinstance(r, dict) and _name(r.get("squadron")):
+                    v = r.get("value")
+                    ranks[cat][(_name(r.get("squadron")), _name(r.get("user")))] = {
+                        "squadron": _name(r.get("squadron")), "user": _name(r.get("user")),
+                        "value": v.get("magnitude1") if isinstance(v, dict) else v}
+    profiles = {}
+    for _, _, p in capture.find("/api/player/publicprofile/"):
+        sq = p.get("squadron") or (p.get("data") or {}).get("squadron") if isinstance(p, dict) else None
+        if isinstance(sq, dict) and sq.get("name") and sq["name"] not in profiles:
+            profiles[sq["name"]] = {"buildings": [_lv(b) for b in sq.get("buildings") or []],
+                                    "stations": sq.get("spacestations") if isinstance(sq.get("spacestations"), (int, float)) else None}
+    return {"list": lst, "stations": stations, "ranks": {k: list(v.values()) for k, v in ranks.items()},
+            "profiles": profiles}
+
+
+def read_squads(port: int | None = None, user_data: str | None = None, shared: dict | None = None,
+                capture=None) -> dict:
+    """Your own squadron from the game window, with the shared copy or what the game itself loaded."""
     from relic_planner import cdp as cdplib
     p = cdplib.find_port(user_data, port)
     if not p:
@@ -146,17 +130,17 @@ def read_squads(port: int | None = None, user_data: str | None = None, shared: d
         raise cdplib.CDPError("The game window was not found")
     s = cdplib.Session(target["webSocketDebuggerUrl"])
     try:
-        cats = [c for c in RANKED if SQUAD_DUNGEONS or not c.endswith("dungeons")]
-        expr = READ_EXPR % {"base": json.dumps(API_BASE), "cats": json.dumps(cats), "cap": PROFILE_CAP,
-                            "dungeons": json.dumps(DUNGEONS if SQUAD_DUNGEONS else {}),
-                            "live": "false" if shared else "true"}
-        data = s.evaluate(expr, timeout=90.0)
+        data = s.evaluate(READ_EXPR % {"dungeons": json.dumps(DUNGEONS if SQUAD_DUNGEONS else {})}, timeout=10.0)
     finally:
         s.close()
     if not isinstance(data, dict) or not data.get("ok"):
         raise cdplib.CDPError(f"Could not read squadrons: {data!r}")
     if shared:
         data.update(from_shared(shared))
+    elif capture:
+        data.update(seen_squads(capture))
+    if not data.get("list") and not data.get("ranks"):
+        data["errors"].append("No squadron list yet. Open the squadron list in the game.")
     return data
 
 
@@ -228,9 +212,6 @@ def build(data: dict) -> dict:
             if b.get("name") and b.get("level") is not None:
                 s["levels"][b["name"]] = b["level"]; s["level_src"][b["name"]] = "yours"
 
-    # The squadron list is the live set: a squadron that is created shows up there, and one that is
-    # disbanded drops out of it. Rankings and parked stations can still name a squadron for a while
-    # after it is gone, so those rows are kept but marked unlisted and left out of the ranks.
     listed = {q["name"] for q in data.get("list") or [] if q.get("name")}
     rows = []
     for s in squads.values():
@@ -287,9 +268,7 @@ def build(data: dict) -> dict:
                      "in_enemy_space": dict(enemy, battle_xp=tot["battle_xp"], gather_xp=tot["gather_xp"]),
                      "barracks": barracks_pct(bar), "forge_chance": FORGE_PCT * forge})
     rows.sort(key=lambda r: (-r["total"]["resources"], -r["total"]["battle_xp"], r["name"].lower()))
-    return {"ok": True, "read_at": data.get("now"), "squads": rows, "dungeons": SQUAD_DUNGEONS, "errors": data.get("errors") or [],
-            "profiles_skipped": data.get("profiles_skipped") or 0,
-            "rank_keys": data.get("rank_keys") or {}}
+    return {"ok": True, "read_at": data.get("now"), "squads": rows, "dungeons": SQUAD_DUNGEONS, "errors": data.get("errors") or []}
 
 
 # ---------- history: one snapshot per UTC day, so squadrons can be compared over time
@@ -359,8 +338,6 @@ def _json(obj, code=200):
 
 
 class SquadsAddon(Addon):
-    """Serves the last saved read at once, and reads the game again in the background when
-    that read is older than CACHE_SECONDS (or when Refresh is pressed)."""
     name = "squads"
 
     def __init__(self):
@@ -368,7 +345,7 @@ class SquadsAddon(Addon):
         self.data = None
         self.error = None
         self.at = 0.0            # when self.data was read (epoch seconds)
-        self.tried = 0.0         # last read attempt, so a failing read is not retried on every request
+        self.tried = 0.0
         self.busy = False
         self.reader = None
         self.save = None
@@ -386,7 +363,7 @@ class SquadsAddon(Addon):
             self.at = float(self.data.get("now") or self.save.stat().st_mtime)
         except (OSError, ValueError, TypeError):
             self.data = None
-        if self.data and not self.history.exists():   # start the history with the read already saved
+        if self.data and not self.history.exists():
             try:
                 record_history(self.history, self.data)
             except Exception:  # noqa: BLE001 - history is optional
@@ -395,7 +372,7 @@ class SquadsAddon(Addon):
     def _read(self):
         r = self.reader
         return read_squads(getattr(r, "port", None) or getattr(r, "port_arg", None), getattr(r, "user_data", None),
-                           shared=self.feed.fresh(SHARED_MAX_AGE))
+                           shared=self.feed.fresh(SHARED_MAX_AGE), capture=getattr(r, "capture", None))
 
     def _update(self):
         try:
@@ -415,10 +392,13 @@ class SquadsAddon(Addon):
                 self.busy = False
 
     def _kick(self, force):
-        """Start a background read if one is due. Call with the lock held."""
+        """Start a read if due. Call with the lock held."""
         now = time.time()
         newer = (self.data is not None and now - self.tried > 120
                  and self.feed.newer_than(self.data.get("shared_at") or 0, SHARED_MAX_AGE, now))
+        cap = getattr(self.reader, "capture", None)
+        newer = newer or bool(cap and cap.newest(("/api/squadrons/", "/api/rankings/player/squadron", "/api/player/publicprofile/"))
+                              > max(self.at, self.tried))
         due = force or newer or (now - self.at > CACHE_SECONDS and now - self.tried > 120)
         if due and not self.busy:
             self.busy, self.tried = True, now
@@ -434,7 +414,7 @@ class SquadsAddon(Addon):
             data, error, busy, at = self.data, self.error, self.busy, self.at
         if data is None:
             return _json({"ok": False, "updating": busy,
-                          "why": "Reading every squadron for the first time…" if busy else (error or "No data yet.")})
+                          "why": "Reading…" if busy else (error or "No data yet.")})
         try:
             v = build(data)
         except Exception as exc:  # noqa: BLE001 - shown on the page

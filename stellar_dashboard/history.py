@@ -1,8 +1,4 @@
-"""Saved history for trends: market prices, net worth and skill XP.
-
-Plain JSON-lines files in the dashboard's data folder, one line per sample. Old lines are
-dropped when the dashboard starts, so the files stay small.
-"""
+"""Saved history: market prices, net worth and skill XP."""
 from __future__ import annotations
 
 import json
@@ -38,7 +34,7 @@ class Series:
             if isinstance(rec, dict) and rec.get("t", 0) >= cutoff:
                 kept.append(rec)
         self.rows.extend(kept)
-        if len(kept) < len(lines):               # rewrite without the old lines
+        if len(kept) < len(lines):
             try:
                 tmp = self.path.with_suffix(".tmp")
                 tmp.write_text("".join(json.dumps(r, separators=(",", ":")) + "\n" for r in kept), encoding="utf-8")

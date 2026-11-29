@@ -43,14 +43,11 @@
   </div>
   <div class="card"><div class="sq-bar"><h2 style="flex:1">All Squadrons <span class="count" id="sqsub"></span></h2>
       <input id="sqfind" type="search" placeholder="Find a squadron"></div>
-    <p class="sub">What each squadron's members get from the squadron, added together. Click a row for the breakdown by source.
-      Resources & Credits = Amplifier (2%/lvl) + 5% per parked station.
-      Battle & Gather XP = Trainer (1%/lvl) + 5% per parked station.
-      Crafting XP & Craftron = Forge: 3%/lvl chance of +50% crafting XP, and +3%/lvl Craftron 3000 XP. #n is the rank in that column.
-      "Resources in Enemy Systems" is what is left in a system another squadron claimed: the Amplifier and Barracks stop working there.</p>
+    <p class="sub">Click a row for the breakdown by source. #n is the rank in that column.
+      "Resources in Enemy Systems": the Amplifier and Barracks do not work in systems another squadron claimed.</p>
     <div class="sq-scroll"><div id="sqtable"></div></div><div id="sqgonebar"></div></div>
   <div class="card"><h2>Over time <span class="count" id="sqhsub"></span></h2>
-    <p class="sub">One snapshot a day of every squadron, saved when the tab updates (once a day, or when you press Refresh).</p>
+    <p class="sub">One snapshot a day of every squadron.</p>
     <div class="sq-hbar">
       <select id="sqhmetric"></select>
       <select id="sqhmode"><option value="v">Value</option><option value="r">Rank</option></select>
@@ -64,7 +61,6 @@
 (() => {
 const {$, esc, num, api, hooks} = SD;
 SD.addTab("squads", "Squad Bonuses", "").append(document.getElementById("sq-view").content.cloneNode(true));
-// Rank columns: competition ranking (ties share a rank) over every squadron.
 const RANKED = {res: r => r.total.resources, cred: r => r.total.credits, bxp: r => r.total.battle_xp,
                 gxp: r => r.total.gather_xp, cft: r => r.total.craftron, cxp: r => r.total.craft_xp,
                 exp: r => r.total.explore_xp, batt: r => r.barracks, enemy: r => r.in_enemy_space.resources,
@@ -82,9 +78,6 @@ let V = null, busy = false, at = 0, open = new Set(), sortKey = localStorage.get
 const pct = v => v == null ? '<span class="unk">?</span>' : v ? "+" + num(v) + "%" : '<span class="unk">0%</span>';
 const lvl = (r, k) => r.levels[k] == null ? '<span class="unk" title="Not listed in the rankings or a profile">?</span>' : num(r.levels[k]);
 const dl = (r, k) => r.levels[k] == null ? "?" : num(r.levels[k]);
-// Only while squadron dungeons count (see SQUAD_DUNGEONS in squads.py). Without them the Forge is the only
-// source of both the crafting XP bonus chance and the Craftron 3000 bonus, so the two share one column.
-// The same goes for resources and credits (Amplifier + stations) and battle and gather XP (Trainer + stations).
 const DCOLS = new Set(["dung", "cxp", "cft", "cred", "gxp"]);
 const MERGED = {craft: "Crafting XP & Craftron", res: "Resources & Credits", bxp: "Battle & Gather XP"};
 const cols = () => COLS.filter(c => V.dungeons || !DCOLS.has(c[0]))
@@ -109,8 +102,6 @@ const COLS = [
   ["enemy", "Resources in Enemy Systems", r => r.in_enemy_space.resources, true],
 ];
 
-// The server answers at once with the saved data and reads the game again in the background
-// when that data is over 10 minutes old; while it reads, this asks again every few seconds.
 let poll = null;
 function stamp() {
   if (!V) return;
@@ -137,7 +128,6 @@ $("sqfind").oninput = () => V && V.ok && table();
 function render() {
   if (!V.ok) { $("sqmsg").innerHTML = `<div class="empty">${esc(V.why || "No data yet.")}</div>`; $("sqhead").innerHTML = $("sqtable").innerHTML = ""; return; }
   const notes = [...(V.errors || [])];
-  if (V.profiles_skipped) notes.push(`${V.profiles_skipped} squadrons were not in the building rankings and are past the profile limit, so their buildings show "?".`);
   $("sqmsg").innerHTML = notes.map(e => `<div class="warnt">${esc(e)}</div>`).join("");
   ranks();
   const me = V.squads.find(r => r.own);
@@ -236,7 +226,6 @@ function renderHistory() {
   $("sqhsub").textContent = H.length + (H.length === 1 ? " day" : " days");
   const last = H[H.length - 1] || {squads: {}};
   const live = d => new Set(Object.keys(d.squads).filter(n => !d.squads[n].gone));
-  // Squadrons created and disbanded between each pair of days, newest first.
   const churn = [];
   for (let i = H.length - 1; i > 0 && churn.length < 10; i--) {
     const a = live(H[i - 1]), b = live(H[i]);
@@ -252,7 +241,6 @@ function renderHistory() {
   const ser = shown.map(n => H.map(d => [d.t, d.squads[n] ? d.squads[n][key] : null]).filter(p => p[1] != null));
   $("sqhchart").innerHTML = H.length < 2 ? `<div class="empty">The chart starts once there are two days saved. Today's snapshot is in; the next one is taken tomorrow.</div>`
     : chart(ser, mode === "r", HPCT.has(m) && mode === "v");
-  // Your squadron's change against 1, 7 and 30 days ago.
   const at = days => { const t = last.t - days * 86400; let best = null; for (const d of H) if (d.t <= t + 3600) best = d; return best; };
   const fmtv = (k, v) => v == null ? "–" : (HPCT.has(k) ? "+" + num(v) + "%" : num(v));
   const diff = (k, now, then, rank) => { if (now == null || then == null) return '<span class="mut">–</span>';

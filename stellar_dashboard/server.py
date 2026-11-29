@@ -95,10 +95,7 @@ def make_handler(reader: GameReader, token: str, port: int, addons=(), updates=N
                 body = json.loads(self.rfile.read(min(n, 65536)) or b"{}")
             except json.JSONDecodeError:
                 body = {}
-            if path == "/api/market/refresh":
-                reader.refresh_market()
-                self._json({"ok": True})
-            elif path == "/api/market/list":
+            if path == "/api/market/list":
                 reader.set_market_list([str(x) for x in body.get("names") or []])
                 self._json({"ok": True})
             else:
@@ -127,8 +124,7 @@ def main(argv=None, addons=()):
     ap.add_argument("--game-port", type=int, help="The game's DevTools port, if it is not found automatically")
     ap.add_argument("--user-data", help="Folder containing the game's DevToolsActivePort file")
     ap.add_argument("--poll", type=float, default=5.0, help="Seconds between game reads (default 5)")
-    ap.add_argument("--no-market", action="store_true", help="Do not fetch market prices")
-    ap.add_argument("--market-minutes", type=float, default=10.0, help="Minutes between market price sweeps (default 10)")
+    ap.add_argument("--no-market", action="store_true", help="Do not show market prices")
     ap.add_argument("--data", help="Folder for saved price and net-worth history (default: per-user SOMiniDashboard folder)")
     ap.add_argument("--no-update-check", action="store_true", help="Do not check GitHub for a newer release")
     for a in addons:
@@ -145,7 +141,7 @@ def main(argv=None, addons=()):
         return
     home = Path(args.data) if args.data else home_dir()
     reader = GameReader(port=args.game_port, user_data=args.user_data, interval=args.poll,
-                        market_minutes=args.market_minutes, market_enabled=not args.no_market,
+                        market_enabled=not args.no_market,
                         data_dir=home / "dashboard")
     ctx = AddonContext(args, reader, home)
     for a in addons:

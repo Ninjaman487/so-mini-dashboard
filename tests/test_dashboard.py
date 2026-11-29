@@ -16,11 +16,21 @@ def test_lab_rows_finish_time_and_idle():
     assert rows[1]["name"] == "Forge" and not rows[1]["queued"]
 
 
-def test_market_expr_is_get_only_and_rejects_odd_names():
-    e = game.market_expr("dark_matter")
-    assert "/api/market/listings/dark_matter" in e and "method:'GET'" in e
-    with pytest.raises(ValueError):
-        game.market_expr("x');alert(1);('")
+def test_market_and_board_rows_from_seen_answers():
+    m = game.market_row({"buyOrders": [{"price": 5, "orders": [{"quantity": 2}, {"quantity": 3}]}], "sellOrders": []})
+    assert m["buy"] == [{"price": 5, "quantity": 5.0, "orders": 2}] and m["sell"] == []
+    b = game.board_row({"results": [{"username": "a", "score": 9, "rank": 1, "metadata": {"wave": 4}}], "totalResults": 7})
+    assert b["top"][0]["wave"] == 4 and b["mine"] is None and b["total"] == 7
+
+
+def test_capture_finds_newest_by_path():
+    from stellar_dashboard.capture import Capture
+    c = Capture()
+    c.put("/api/dungeons/solodungeonlogs?page=1", {"logs": [1]}, at=1)
+    c.put("/api/dungeons/solodungeonlogs?page=2", {"logs": [2]}, at=2)
+    assert c.get("/api/dungeons/solodungeonlogs") == (2, {"logs": [2]})
+    assert len(c.find("/api/dungeons/solodungeonlogs", exact=True)) == 2
+    assert c.newest(("/api/dungeons/",)) == 2 and c.newest(("/api/market/",)) == 0
 
 
 def test_no_action_calls_in_dashboard_code():
@@ -28,7 +38,8 @@ def test_no_action_calls_in_dashboard_code():
     root = pathlib.Path(game.__file__).parents[1]
     src = "".join(p.read_text(encoding="utf-8") for d in ("stellar_dashboard", "relic_planner")
                   for p in (root / d).glob("*.py"))
-    for word in ("sendMessage(", ".sendMessage", "Input.dispatch", "Debugger.setBreakpoint", "method:'POST'"):
+    src += "".join(p.read_text(encoding="utf-8") for p in (root / "squads").glob("*.py"))
+    for word in ("sendMessage(", ".sendMessage", "Input.dispatch", "Debugger.setBreakpoint", "fetch(", "XMLHttpRequest"):
         assert word not in src
 
 
@@ -69,14 +80,6 @@ def test_price_trends_and_worth(tmp_path, monkeypatch):
     tr = h.price_trends()["cobalt"]
     assert abs(tr["change_24h"] - 0.1) < 1e-9 and tr["low"] == 100
     assert h.worth_view()["change_24h"] == 100
-
-
-def test_leaderboard_expr_is_get_only():
-    e = game.leaderboard_expr("stellar-doom")
-    assert "/api/minigames/stellar-doom/leaderboard" in e and "method:'GET'" in e
-    with pytest.raises(ValueError):
-        game.leaderboard_expr("../user")
-
 
 
 def test_addon_hooks_extend_page_state_and_routes():

@@ -1,23 +1,10 @@
-"""Solo dungeon replays for the Dungeons tab's replay player. Read-only.
-
-A replay holds one snapshot per round for every room of every level. compact() keeps only
-what the player shows, so a run is a few KB instead of a few MB.
-"""
+"""Solo dungeon replays for the replay player."""
 from __future__ import annotations
 
 import gzip
 import json
 import re
 from pathlib import Path
-
-from . import cdp as cdplib
-from .reader import API_BASE
-
-ONE_EXPR = r"""(async()=>{
-  const r=await fetch(%(base)s+'/api/dungeons/solodungeonreplay/'+encodeURIComponent(%(id)s),{credentials:'include',method:'GET'});
-  if(!r.ok) return {ok:false,why:'replay '+r.status};
-  return {ok:true,replay:await r.json()};
-})()"""
 
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -78,7 +65,6 @@ def compact(replay: dict) -> dict:
 
 
 def run_list(logs: list[dict]) -> list[dict]:
-    """Recent runs that have an id, newest first."""
     out = []
     for lg in logs or []:
         if not lg.get("_id"):
@@ -90,7 +76,6 @@ def run_list(logs: list[dict]) -> list[dict]:
 
 
 class ReplayCache:
-    """Replays never change, so each one is read from the game once and kept on disk."""
 
     def __init__(self, folder: Path):
         self.folder = Path(folder)
@@ -109,28 +94,28 @@ class ReplayCache:
             json.dump(raw, f, separators=(",", ":"))
         return view
 
-    def get(self, log_id: str, fetch) -> dict:
+    def get(self, log_id: str, load) -> dict:
         if not _ID.match(log_id or ""):
             raise ValueError("bad replay id")
         p = self.path(log_id)
         if p.exists():
             return json.loads(p.read_text(encoding="utf-8"))
-        raw = fetch(log_id)
+        raw = load(log_id)
         raw.setdefault("_id", log_id)
         return self._store(raw)
 
-    def raw(self, log_id: str, fetch) -> Path:
-        """The full replay file (what the game view plays), read from the game if it is not kept yet."""
+    def raw(self, log_id: str, load) -> Path:
+        """The full replay file."""
         if not _ID.match(log_id or ""):
             raise ValueError("bad replay id")
         if not self.raw_path(log_id).exists():
-            raw = fetch(log_id)
+            raw = load(log_id)
             raw.setdefault("_id", log_id)
             self._store(raw)
         return self.raw_path(log_id)
 
     def add_raw(self, items: list[dict]) -> int:
-        """Store replays saved with --save-replays ([{log, replay}, ...])."""
+        """Store replays from a saved file ([{log, replay}, ...])."""
         n = 0
         self.folder.mkdir(parents=True, exist_ok=True)
         for it in items or []:
@@ -154,18 +139,16 @@ class ReplayCache:
         return out
 
 
-def fetch_replay(log_id: str, port: int | None = None, user_data: str | None = None) -> dict:
-    p = cdplib.find_port(user_data, port)
-    if not p:
-        raise cdplib.CDPError("Stellar Odyssey is not running (no DevTools port found)")
-    target = cdplib.pick_game_target(cdplib.page_targets(p))
-    if not target:
-        raise cdplib.CDPError("The game window was not found")
-    s = cdplib.Session(target["webSocketDebuggerUrl"])
-    try:
-        data = s.evaluate(ONE_EXPR % {"base": json.dumps(API_BASE), "id": json.dumps(log_id)}, timeout=60.0)
-    finally:
-        s.close()
-    if not isinstance(data, dict) or not data.get("ok"):
-        raise cdplib.CDPError((data or {}).get("why") if isinstance(data, dict) else "Could not read the replay")
-    return data["replay"]
+REPLAY_PATH = "/api/dungeons/solodungeonreplay/"
+
+
+def seen_replays(capture) -> list[dict]:
+    return [d for u, _, d in (capture.find(REPLAY_PATH) if capture else [])
+            if isinstance(d, dict) and u.split("?")[0][len(REPLAY_PATH):]]
+
+
+def seen_replay(capture, log_id: str) -> dict:
+    _, d = capture.get(REPLAY_PATH + log_id) if capture else (None, None)
+    if not isinstance(d, dict):
+        raise LookupError("Watch this run's replay in the game once (Dungeons > Solo > Logs).")
+    return d

@@ -86,7 +86,6 @@ const pct = v => (v > 0 ? "+" : "") + v + "%";
 const access = a => `<span class="dg-tag ${a}">${{here:"In this system", voyager:"Voyager access", travel:"Travel there"}[a] || esc(a)}</span>`;
 const ends = r => r.ends ? esc(SD.pretty(r.ends)) + (r.weak_stats?.length ? ` (${esc(r.weak_stats.join("/"))})` : "") : "–";
 const left = s => s == null ? "?" : s <= 0 ? "expired" : dur(s);
-// "Closes in" cells count down in place, so the list is not rebuilt every second.
 const leftCell = s => s == null ? "?" : `<span class="dg-left" data-exp="${Math.round(at / 1000 + s)}">${left(s)}</span>`;
 const cost = c => Object.entries(c || {}).map(([k, v]) => `${short(v)} ${esc(SD.pretty(k))}`).join(", ");
 let V = null, busy = false, at = 0, again = false;
@@ -102,8 +101,6 @@ for (const [id, key, k] of [["dgmaxhere", "dg-maxhere", "here"], ["dgmaxst", "dg
 let picks = JSON.parse(localStorage.getItem("dg-pick") || "[]");
 const savePicks = () => localStorage.setItem("dg-pick", JSON.stringify(picks));
 const ly = v => v == null ? '<span class="mut">?</span>' : short(Math.round(v)) + " ly";
-// The server answers at once with the last saved read and reads the game again in the
-// background when it is over a minute old; while it reads, this asks again every few seconds.
 let poll = null;
 function stamp() {
   if (!V) return;
@@ -350,7 +347,6 @@ document.addEventListener("keydown", e => {
 });
 hooks.show.push(t => { if (t === "dungeons") load(false); });   // cheap: the server decides when to read the game
 setInterval(() => { if (SD.tab === "dungeons" && Date.now() - at > 60000) load(false); }, 5000);
-// Ticks the "closes in" times between reads.
 setInterval(() => { if (SD.tab !== "dungeons") return; const now = Date.now() / 1000; for (const el of document.querySelectorAll(".dg-left")) el.textContent = left(Math.round(+el.dataset.exp - now)); }, 1000);
 })();
 </script>

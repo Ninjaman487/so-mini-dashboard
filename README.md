@@ -1,11 +1,8 @@
 # SO Mini Dashboard
 
-A read-only dashboard for Stellar Odyssey. It shows your resources, lab queues, market
-prices, skills, leaderboards and the best solo dungeons to run today, on one page in your
-browser.
+It shows your resources, lab queues, market prices, skills, leaderboards and the best solo dungeons to run today.
 
-It only reads. It never buys, sells, queues, claims, enters dungeons or presses keys in the
-game.
+It never performs any action in game.
 
 ## Install and run (Windows)
 
@@ -27,51 +24,32 @@ and replace the old one. Your saved history is kept.
 
 ## Tabs
 
-- **Overview**: only what needs you now (finished or idle lab, engine ready, offline actions
-  running out, ...) with a "Coming up" line, running lab queues, skills with XP per hour,
-  ship and account, and resource value by group.
-- **Resources**: every currency and resource by node type, and materials in the game's
-  categories, with change per hour and value at market price.
-- **Lab**: every building's queue, time left and finish time in your local time.
-- **Market**: best buy and sell price, spread, depth and 7-day trend for each resource.
-- **Progress**: net worth over time, income per hour, and the weekly minigame leaderboards.
-- **Dungeons** (relic planner): which solo dungeon entrances pay the most relics and dungeon
-  powers today, with coordinates, distances, an upgrade what-if and a relic tracker. Tick
-  entrances in the Plan column to plan your own picks; **Auto** goes back. A replay player
-  steps through your recent runs round by round. It updates once an hour; **Refresh** reads
-  now. Open **Dungeons > Solo** in the game once first so it has your stats.
-- **Squad Bonuses**: what every squadron gives its members (parked stations, Amplifier,
-  Trainer, Barracks, Forge), with your squadron's rank and a breakdown by source. It updates
-  once a day; **Refresh** reads now.
+- **Overview**: what needs you now, running lab queues, skills and resource value.
+- **Resources**: every currency, resource and material, with change per hour and value.
+- **Lab**: every building's queue and finish time.
+- **Market**: prices, spread, depth and trend for each resource you look at in the game's Market.
+- **Progress**: net worth, income per hour, and the minigame leaderboards you open in the game.
+- **Dungeons**: the solo dungeon entrances that pay the most relics today, an upgrade what-if,
+  a relic tracker and a replay player. Open **Dungeons > Solo** in the game first.
+- **Squad Bonuses**: what every squadron gives its members, by source.
 
-The open dungeon entrances and the squadron list are the same for everyone, so a shared copy
-is published on this repository's `data` branch. The dashboard checks it once an hour and
-reads them from the game server itself only when the copy is old (over 75 minutes for
-entrances, 30 hours for squadrons). The shared copy holds no player data: entrances without
-who ran them, and per squadron only its member count, parked stations and bonus building
-levels. Your own stats, runs and squadron are always read from your own game. Which entrances
-you have Voyager access to is only in the live list, so press **Refresh** on the Dungeons tab
-after a Voyager trip.
+The dashboard sends no requests to the game server. Entrances and squadrons also come from a
+shared copy on this repository's `data` branch.
 
-**Compact** gives a narrow layout for a side monitor. **Alerts** turns on desktop
-notifications when a queue finishes or a timer runs out.
+**Compact** gives a narrow layout. **Alerts** turns on desktop notifications.
 
 ## Privacy
 
-Everything stays on your PC. The page is served only to your own computer
-(`127.0.0.1:8766`). Market prices, leaderboards, dungeon data and squadron lists are read with the same
-requests the game itself makes, using the game's own sign-in; your login is never read or
-copied. The only other connections are to GitHub: a check for new releases a few times a
-day (turn it off with `--no-update-check`) and the shared entrance and squadron list once an
-hour (turn it off with `--no-shared-data`). Nothing is uploaded. Saved history is in `%LOCALAPPDATA%\SOMiniDashboard`.
+The page is served only to your own computer (`127.0.0.1:8766`). The only other connections
+are to GitHub: the release check (`--no-update-check`) and the shared list
+(`--no-shared-data`). Nothing is uploaded. Saved history is in `%LOCALAPPDATA%\SOMiniDashboard`.
 
 ## Troubleshooting
 
 - **"Game not connected"**: start Stellar Odyssey; the dashboard finds it within a few seconds.
 - **Port already in use**: run it with another port, for example `SO-Mini-Dashboard.exe --port 8777`.
-- **Antivirus removed the file**: unsigned programs built with PyInstaller are sometimes
-  flagged by mistake. You can check the download against the `.sha256` file on the release
-  page, or run it from source (below).
+- **Antivirus removed the file**: check the download against the `.sha256` file on the release
+  page, or run it from source.
 
 ## Run from source
 
@@ -82,15 +60,11 @@ pip install -r requirements.txt
 python -m stellar_dashboard --open
 ```
 
-Options: `--port`, `--poll` (seconds between reads), `--no-market`, `--market-minutes`,
+Options: `--port`, `--poll` (seconds between reads), `--no-market`,
 `--game-port` / `--user-data` (if the game is not found), `--data` (history folder),
-`--no-update-check`, `--no-shared-data`, `--version`. `python -m relic_planner` prints the dungeon plan in the
-terminal instead.
+`--no-update-check`, `--no-shared-data`, `--version`.
 
-Tests: `python -m pytest -q tests`. Build the exe: `pip install pyinstaller`, then
-`python build_exe.py`. Pushing a tag like `v1.0.1` (matching `__version__` in
-`stellar_dashboard/__init__.py`) makes GitHub build the exe and publish a release.
-
-Extra panels can be added with the small interface in `stellar_dashboard/addons.py`.
+Tests: `python -m pytest -q tests`. Build the exe: `python build_exe.py` (needs PyInstaller).
+Pushing a tag like `v1.0.1` publishes a release. Extra panels: `stellar_dashboard/addons.py`.
 
 Fan-made; not affiliated with the makers of Stellar Odyssey. MIT licence.

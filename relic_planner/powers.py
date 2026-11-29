@@ -1,9 +1,4 @@
-"""Dungeon powers a run pays (obsidian, ivory, iron, onyx).
-
-Measured from your replays (67 levels, every one exact): each room you clear pays
-floor(0.22 x level) of its power. Battle and boss rooms pay obsidian, gather ivory, craft iron,
-explore onyx. The reward bonus does not change it. Rooms cleared on the level you fail still pay.
-"""
+"""Dungeon powers a run pays."""
 from __future__ import annotations
 
 import math

@@ -1,4 +1,4 @@
-"""Tells you when a newer release is out. One small GET to GitHub a few times a day; no data is sent."""
+"""Checks GitHub for a newer release."""
 from __future__ import annotations
 
 import json

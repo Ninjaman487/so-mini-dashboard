@@ -1,10 +1,4 @@
-"""Shared game data: the solo dungeon entrance list and the squadron list are the same for
-every player, so a copy is published in this project's GitHub repository (branch `data`).
-
-The dashboard downloads it at most once an hour and reads the game server itself only when
-the published copy is too old. Your own data (stats, logs, relics, your squadron) is always
-read from your own game window. Nothing is uploaded; this is one GET to GitHub.
-"""
+"""Shared entrance and squadron lists from this repository's ``data`` branch."""
 from __future__ import annotations
 
 import json
@@ -48,7 +42,7 @@ class SharedFeed:
         return doc
 
     def get(self, now: float | None = None):
-        """The newest copy, downloading again when the last check is over an hour old."""
+        """The newest copy, checked at most once an hour."""
         now = now or time.time()
         with self.lock:
             if self.enabled and now - self.checked >= CHECK_EVERY:
@@ -70,7 +64,7 @@ class SharedFeed:
         return doc if doc and now - doc["generated_at"] <= max_age else None
 
     def newer_than(self, used_at: float, max_age: float, now: float | None = None) -> bool:
-        """True when a fresh copy newer than the one last used is already downloaded (no network)."""
+        """True when a fresh, newer copy is already downloaded."""
         now = now or time.time()
         d = self.doc
         return bool(d and now - d["generated_at"] <= max_age and d["generated_at"] > used_at)

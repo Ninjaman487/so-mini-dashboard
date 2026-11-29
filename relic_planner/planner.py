@@ -18,8 +18,7 @@ MODELLED_POWERUPS = ("lifeRestore", "dungeonStrength")
 
 @dataclass
 class Pick:
-    """One entrance. relics and run are WITHOUT a Power-Up (the default); powerup is the
-    Power-Up that would add the most, with its extra relics in gain_from_powerup."""
+    """One entrance; relics and run are without a Power-Up, powerup is the best one."""
     dungeon: dict
     run: RunResult
     relics: float
@@ -107,8 +106,7 @@ class PlanStep:
 
 
 def next_clears(recent: list[int] | None, highest_reached: int) -> list[int]:
-    """Recent clears after a run. The server's window is not known, so this keeps every
-    clear it has listed and adds the new one (an estimate; see README)."""
+    """Recent clears after a run (an estimate)."""
     return list(recent or []) + [highest_reached]
 
 
@@ -116,9 +114,7 @@ def sequential_plan(stats: dict, dungeons: list[dict], model: RelicModel, runs_l
                     powerups_owned: dict | None = None, now: float | None = None,
                     max_here: float | None = None, max_station: float | None = None,
                     avoid_travel: bool = False, only: set | None = None) -> list[PlanStep]:
-    """Today's runs in order, without Power-Ups. Each run changes your recent clears, and so the start level of
-    the next run, so every run is planned at the start level it will actually have.
-    With `only` (entrance ids you picked), the plan uses just those, whatever the travel limits."""
+    """Today's runs in order, each at the start level it will have. ``only`` limits it to picked entrances."""
     recent = list(stats.get("recent_clears") or [])
     highest = stats.get("highest_cleared") or 0
     used: set = set()

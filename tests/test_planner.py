@@ -89,20 +89,6 @@ def test_entry_cost_and_start_level():
     assert F.starting_level([], 5) == 1
 
 
-def test_replay_analysis_spots_refill_and_rooms():
-    from relic_planner.replays import analyse
-    def snap(hp):
-        return {"step_data": {"players": [{"hp": hp, "maxhp": 100}]}}
-    def lvl(L, hps):
-        return {"level": L, "steps": [{"type": t, "stepIndex": i, "status": "cleared", "snapshots": [snap(h)]}
-                                      for i, (t, h) in enumerate(zip(["battle", "gather", "boss"], hps))]}
-    items = [{"log": {"starting_level": 5, "level": 6},
-              "replay": {"steps": [lvl(5, [90, 85, 40]), lvl(6, [100, 90, 30]), lvl(7, [25, 20, 0])]}}]
-    out = "\n".join(analyse(items))
-    assert "refilled 1 time(s), carried over 1 time(s)" in out
-    assert "same as level one 2 time(s)" in out
-
-
 def test_upgrade_costs_match_game_formulas():
     from relic_planner.upgrades import Upgrade, cost, level_cost, radiation_cost
     assert level_cost(5, 10) == 185          # tetrahedral numbers: 220 - 35

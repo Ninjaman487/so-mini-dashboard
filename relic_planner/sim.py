@@ -1,12 +1,4 @@
-"""Solo dungeon simulator.
-
-simulate_level() plays one level of one entrance (deterministic). simulate_run() chains levels the way a streak works: after a
-boss kill the run continues at a higher level until something fails.
-
-Streaks, confirmed from recorded replays: HP is full again at the start of each level and the
-same rooms repeat on every level. Assumed, not yet seen in a replay: an equipped Power-Up
-triggers again on every level.
-"""
+"""Solo dungeon simulator."""
 from __future__ import annotations
 
 import math
@@ -16,9 +8,6 @@ from . import formulas as F
 
 MAX_STREAK_LEVELS = 300
 
-# Measured from recorded replays (5 runs, 62 levels): each round the enemy hits first, then
-# you if you are still alive, then radiation at the end of rounds 6, 11 and 16; gather rooms
-# need formulas.server_node_amount.
 
 
 def _rad_round(r: int) -> bool:

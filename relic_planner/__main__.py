@@ -1,4 +1,4 @@
-"""python -m relic_planner  ->  which solo dungeons to run today for the most relics."""
+"""Print which solo dungeons to run today."""
 from __future__ import annotations
 
 import argparse
@@ -45,9 +45,7 @@ def _rooms(d: dict) -> str:
 
 
 def streak_check(stats: dict, logs: list[dict], limit: int = 10) -> str | None:
-    """Replay recent logged runs with your current stats and compare the level reached.
-
-    Your stats may have grown since an old run, so small gaps are expected."""
+    """Replay logged runs with your current stats and compare the level reached."""
     from .relic_model import log_levels
     diffs = []
     for row in logs[:limit]:
@@ -149,31 +147,17 @@ def main(argv=None) -> int:
     ap.add_argument("--json", action="store_true", help="Print the ranking as JSON")
     ap.add_argument("--upgrades", action="store_true",
                     help="Show how many more relics per run each Dungeon Setup upgrade would bring")
-    ap.add_argument("--check-replays", type=int, metavar="N",
-                    help="Read your last N solo replays and report how streaks handle HP and rooms")
-    ap.add_argument("--save-replays", metavar="FILE", help="With --check-replays, also save the replays")
     a = ap.parse_args(argv)
-
-    if a.check_replays:
-        from .reader import read_replays
-        from .replays import analyse
-        try:
-            items = read_replays(a.check_replays, a.game_port, a.user_data)
-        except Exception as exc:  # noqa: BLE001 - shown to the user
-            print(f"Could not read replays: {exc}", file=sys.stderr)
-            return 2
-        if a.save_replays:
-            Path(a.save_replays).write_text(json.dumps(items, indent=1), encoding="utf-8")
-        for line in analyse(items):
-            print(line)
-        return 0
 
     if a.from_file:
         data = json.loads(Path(a.from_file).read_text(encoding="utf-8"))
     else:
+        import tempfile
         from .reader import read_game
+        from .shared import SharedFeed
+        doc = SharedFeed("dungeons.json", "dungeons", tempfile.gettempdir()).get()
         try:
-            data = read_game(a.game_port, a.user_data)
+            data = read_game(a.game_port, a.user_data, shared=doc["dungeons"] if doc else None)
         except Exception as exc:  # noqa: BLE001 - shown to the user
             print(f"Could not read the game: {exc}", file=sys.stderr)
             return 2

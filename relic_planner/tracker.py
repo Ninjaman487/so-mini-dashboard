@@ -1,10 +1,4 @@
-"""Relics earned per day and week from your solo logs, and predicted vs actual per run.
-
-Predictions are saved when the planner reads the game (predictions.jsonl next to the
-dashboard's data, or wherever you point it). A logged run is matched to the prediction made
-for the same entrance settings (start level, reward and difficulty modifiers, boss weakness)
-in the day before it finished.
-"""
+"""Relics per day and week, and predicted vs actual per run."""
 from __future__ import annotations
 
 import json

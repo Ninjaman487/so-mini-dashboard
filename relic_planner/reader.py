@@ -1,23 +1,9 @@
-"""Read solo dungeon data from the running game window. Read-only.
-
-What it does, all from inside the game window over the local DevTools port:
-  * reads the game's own DungeonStore (your solo dungeon stats, runs today, Dungeon Setup)
-    and how much you hold of the currencies and materials that upgrades cost;
-  * fetches the entrance list and your solo dungeon logs with the same GET requests the
-    game's Dungeons page makes, so the game's own sign-in is used and nothing is copied out.
-    With a recent shared entrance list (see shared.py) the entrance list is not fetched. The
-    shared list holds no player data, so which entrances you ran comes from your own logs.
-
-It never sends socket messages, never enters a dungeon, never clicks or types.
-Your player id is only compared inside the page; it is not returned.
-"""
+"""Read solo dungeon data from the game window."""
 from __future__ import annotations
 
 import json
 
 from . import cdp as cdplib
-
-API_BASE = "https://steamgame.stellarodyssey.app"
 
 READ_EXPR = r"""(async()=>{
   let app=null; const root=document.querySelector('#q-app');
@@ -31,9 +17,6 @@ READ_EXPR = r"""(async()=>{
     if(!sys&&v.currentSystem&&v.currentSystem._id) sys=v.currentSystem;
     if(!uid&&typeof v.uid==='string') uid=v.uid;}
   if(s.CurrencyStore&&typeof s.CurrencyStore.credits==='number') credits=s.CurrencyStore.credits;
-  const get=async(path)=>{const r=await fetch(%(base)s+path,{credentials:'include',method:'GET'});
-    if(!r.ok) throw new Error(path+' '+r.status); return r.json();};
-  // Same distance as the game's Dungeons page: 10 light-years per map unit.
   const ly=(x1,y1,x2,y2)=>Math.sqrt((Math.abs(x1-x2)*10)**2+(Math.abs(y1-y2)*10)**2);
   let stations=[];
   for(const k in s){const v=s[k]||{}; if(Array.isArray(v.spaceStations)&&v.spaceStations.length){stations=v.spaceStations;break}}
@@ -48,14 +31,9 @@ READ_EXPR = r"""(async()=>{
     o.voyager_access=!!(uid&&o.voyager_discovered_by===uid);
     o.already_ran=!!(uid&&Array.isArray(o.runners)&&o.runners.includes(uid));
     delete o.voyager_discovered_by; delete o.runners; return o;};
-  let dungeons=[], logs=[], errors=[];
-  const shared=%(shared)s;
-  if(shared){for(const d of shared) dungeons.push(strip(Object.assign({},d,{runners:[],voyager_discovered_by:null})));}
-  else try{dungeons=((await get('/api/dungeons/solodungeons')).dungeons||[]).map(strip)}catch(e){errors.push(String(e))}
-  for(let page=1;page<=%(pages)d;page++){
-    try{const d=await get('/api/dungeons/solodungeonlogs?page='+page+'&limit=50&sortBy=completedAt&descending=true');
-      const rows=d.logs||d.rows||d.results||d.data||(Array.isArray(d)?d:[]);
-      logs.push(...rows); if(rows.length<50) break;}catch(e){errors.push(String(e));break}}
+  const errors=[], shared=%(shared)s, seen=%(seen)s, logs=%(logs)s;
+  const dungeons=seen?seen.map(strip):shared?shared.map(d=>strip(Object.assign({},d,{runners:[],voyager_discovered_by:null}))):[];
+  if(!seen&&!shared) errors.push('No entrance list yet. Open Dungeons > Solo in the game.');
   const st=D.soloPlayerStats?JSON.parse(JSON.stringify(D.soloPlayerStats)):null;
   const setupAll=D.setup?JSON.parse(JSON.stringify(D.setup)):{};
   const setup=setupAll.powerups||{};
@@ -73,8 +51,7 @@ READ_EXPR = r"""(async()=>{
 
 
 def mark_ran_from_logs(data: dict) -> None:
-    """With the shared entrance list, an entrance you ran is found in your own logs: same
-    modifiers and weakness, finished while it was open."""
+    """Mark shared entrances you ran, found in your own logs."""
     logs = data.get("logs") or []
     for d in data.get("dungeons") or []:
         if d.get("already_ran"):
@@ -86,8 +63,29 @@ def mark_ran_from_logs(data: dict) -> None:
             d["already_ran"] = True
 
 
-def read_game(port: int | None = None, user_data: str | None = None, log_pages: int = 4,
-              shared: list | None = None) -> dict:
+def log_rows(d) -> list:
+    if isinstance(d, list):
+        return d
+    d = d if isinstance(d, dict) else {}
+    return d.get("logs") or d.get("rows") or d.get("results") or d.get("data") or []
+
+
+def seen_logs(capture) -> list:
+    out = {}
+    for _, _, d in reversed(capture.find("/api/dungeons/solodungeonlogs", exact=True) if capture else []):
+        for row in log_rows(d):
+            if isinstance(row, dict):
+                out[row.get("_id") or id(row)] = row
+    return sorted(out.values(), key=lambda r: r.get("completedAt") or 0, reverse=True)
+
+
+def read_game(port: int | None = None, user_data: str | None = None, capture=None,
+              shared: list | None = None, shared_at: float | None = None) -> dict:
+    """Your stats from the game window, with the entrance list and logs the game itself loaded."""
+    at, seen = capture.get("/api/dungeons/solodungeons") if capture else (None, None)
+    seen = seen.get("dungeons") if isinstance(seen, dict) else None
+    if seen and shared and (shared_at or 0) > at:
+        seen = None
     p = cdplib.find_port(user_data, port)
     if not p:
         raise cdplib.CDPError("Stellar Odyssey is not running (no DevTools port found)")
@@ -98,45 +96,15 @@ def read_game(port: int | None = None, user_data: str | None = None, log_pages: 
     try:
         from .upgrades import RADIATION_COSTS
         mats = sorted({r for c in RADIATION_COSTS.values() for r in c} - {"credits", "cosmic_dust"})
-        expr = READ_EXPR % {"base": json.dumps(API_BASE), "pages": int(log_pages), "mats": json.dumps(mats),
+        expr = READ_EXPR % {"mats": json.dumps(mats), "logs": json.dumps(seen_logs(capture)),
+                            "seen": json.dumps(seen) if seen else "null",
                             "shared": json.dumps(shared) if shared else "null"}
         data = s.evaluate(expr, timeout=20.0)
     finally:
         s.close()
     if not isinstance(data, dict) or not data.get("ok"):
         raise cdplib.CDPError(f"Could not read the game: {data!r}")
-    if shared:
+    data["seen_at"] = at if seen else None
+    if not seen and shared:
         mark_ran_from_logs(data)
     return data
-
-
-REPLAY_EXPR = r"""(async()=>{
-  const get=async(path)=>{const r=await fetch(%(base)s+path,{credentials:'include',method:'GET'});
-    if(!r.ok) throw new Error(path+' '+r.status); return r.json();};
-  const d=await get('/api/dungeons/solodungeonlogs?page=1&limit=%(n)d&sortBy=completedAt&descending=true');
-  const rows=d.results||d.logs||d.rows||d.data||(Array.isArray(d)?d:[]);
-  const out=[];
-  for(const row of rows){ if(!row||!row._id) continue;
-    try{out.push({log:row,replay:await get('/api/dungeons/solodungeonreplay/'+encodeURIComponent(row._id))})}
-    catch(e){out.push({log:row,error:String(e)})} }
-  return {ok:true,replays:out};
-})()"""
-
-
-def read_replays(n: int = 5, port: int | None = None, user_data: str | None = None) -> list[dict]:
-    """Your last n solo runs with their replays (the same GETs the Logs tab's replay button makes)."""
-    p = cdplib.find_port(user_data, port)
-    if not p:
-        raise cdplib.CDPError("Stellar Odyssey is not running (no DevTools port found)")
-    target = cdplib.pick_game_target(cdplib.page_targets(p))
-    if not target:
-        raise cdplib.CDPError("The game window was not found")
-    s = cdplib.Session(target["webSocketDebuggerUrl"])
-    try:
-        data = s.evaluate(REPLAY_EXPR % {"base": json.dumps(API_BASE), "n": max(1, min(int(n), 20))},
-                          timeout=60.0)
-    finally:
-        s.close()
-    if not isinstance(data, dict) or not data.get("ok"):
-        raise cdplib.CDPError(f"Could not read replays: {data!r}")
-    return data["replays"]

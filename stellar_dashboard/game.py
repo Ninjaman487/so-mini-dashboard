@@ -1,11 +1,4 @@
-"""Read-only game data: resources, materials, lab queues and market prices.
-
-Everything here is a read. State is read from the open game window; market prices
-come from the same GET endpoints the game's Market page uses, fetched from inside the
-game window so the game's own sign-in is used and no password or cookie is copied out.
-Nothing calls the game's socket actions (sendMessage), so nothing is bought, sold,
-queued, claimed or cancelled.
-"""
+"""Read-only game data: resources, lab queues, market prices and leaderboards."""
 from __future__ import annotations
 
 import threading
@@ -13,9 +6,8 @@ import time
 from collections import deque
 
 from . import cdp as cdplib
+from .capture import API_BASE, Capture
 from .history import History
-
-API_BASE = "https://steamgame.stellarodyssey.app"
 
 CURRENCIES = ["ammonia", "argon", "carbon", "cobalt", "copper", "dark_matter", "diamond", "emerald", "gold",
               "helium", "hydrogen", "methane", "nitrogen", "platinum", "ruby", "sapphire", "silicon", "silver",
@@ -43,7 +35,6 @@ STATE_EXPR = r"""(()=>{
   const G=s.GatherStore||{}, B=s.BattleStore||{}, K=s.CraftStore||{}, E=s.ExploreStore||{},
         P=s.PremiumStore||{}, GB=s.GlobalBoostsStore||{}, BS=s.GalaxyBossStore||{}, V=s.Voyager||{}, GS=s.GameStore||{};
   const num=v=>typeof v==='number'&&isFinite(v)?v:null;
-  // Timers only. Account details (UserStore: name, email, keys) are never read.
   const voyager=V=>{const q=(V.queue||[]).filter(j=>j&&j.status!=='reached'), etas=q.map(j=>num(j.eta)).filter(x=>x);
     return {timer:num(V.timer),queue:q.length,next_eta:etas.length?Math.min(...etas):null,last_eta:etas.length?Math.max(...etas):null,
             dust:q.reduce((a,j)=>a+(num(j.cosmic_dust_reward)||0),0),fuel:num(V.current_fuel),fuel_max:num(V.max_fuel),
@@ -76,32 +67,27 @@ STATE_EXPR = r"""(()=>{
 })()"""
 
 
-def market_expr(currency: str) -> str:
-    # Only plain names reach the URL; the request is a GET with the game's own cookies.
-    if not currency.replace("_", "").replace(" ", "").isalnum():
-        raise ValueError(f"bad currency name {currency!r}")
-    url = f"{API_BASE}/api/market/listings/{currency}"
-    return ("(async()=>{const r=await fetch(" + repr(url) + ",{credentials:'include',method:'GET'});"
-            "if(!r.ok)return {ok:false,status:r.status};const d=await r.json();"
-            "const top=a=>(a||[]).slice(0,5).map(o=>({price:o.price,"
-            "quantity:(o.orders||[]).reduce((s,x)=>s+(Number(x.quantity)||0),0),orders:(o.orders||[]).length}));"
-            "return {ok:true,buy:top(d.buyOrders),sell:top(d.sellOrders)}})()")
-
-
 MINIGAMES = ("stellar-defense", "stellar-doom", "stellar-highway")
 
 
-def leaderboard_expr(game: str) -> str:
-    """Top five and your own entry from a minigame's leaderboard (the same GET the game makes)."""
-    if game not in MINIGAMES:
-        raise ValueError(f"unknown minigame {game!r}")
-    url = f"{API_BASE}/api/minigames/{game}/leaderboard?page=1&rowsPerPage=5"
-    return ("(async()=>{const r=await fetch(" + repr(url) + ",{credentials:'include',method:'GET'});"
-            "if(!r.ok)return {ok:false,status:r.status};const d=await r.json();"
-            "const row=e=>e&&({username:e.username,score:e.score,rank:e.rank??e.position??null,"
-            "wave:e.metadata&&e.metadata.wave,kills:e.metadata&&e.metadata.kills,"
-            "seconds:e.metadata&&(e.metadata.time??e.metadata.seconds??e.metadata.elapsed),when:e.relative_time});"
-            "return {ok:true,top:(d.results||[]).slice(0,5).map(row),mine:row(d.myEntry),total:d.totalResults??null}})()")
+def market_row(d: dict) -> dict:
+    top = lambda a: [{"price": o.get("price"), "quantity": sum(float(x.get("quantity") or 0) for x in o.get("orders") or []),
+                      "orders": len(o.get("orders") or [])} for o in (a or [])[:5]]
+    return {"ok": True, "buy": top(d.get("buyOrders")), "sell": top(d.get("sellOrders"))}
+
+
+def board_row(d: dict) -> dict:
+    def row(e):
+        if not e:
+            return None
+        m = e.get("metadata") or {}
+        return {"username": e.get("username"), "score": e.get("score"),
+                "rank": e.get("rank") if e.get("rank") is not None else e.get("position"),
+                "wave": m.get("wave"), "kills": m.get("kills"),
+                "seconds": next((m[k] for k in ("time", "seconds", "elapsed") if m.get(k) is not None), None),
+                "when": e.get("relative_time")}
+    return {"ok": True, "top": [row(e) for e in (d.get("results") or [])[:5]], "mine": row(d.get("myEntry")),
+            "total": d.get("totalResults")}
 
 
 def lab_rows(lab: dict, now_ms: float) -> list[dict]:
@@ -139,12 +125,10 @@ class GameReader(threading.Thread):
     """Polls the game window in the background and keeps the latest data."""
 
     def __init__(self, *, port: int | None = None, user_data: str | None = None, interval: float = 5.0,
-                 market_minutes: float = 10.0, market_enabled: bool = True, data_dir=None,
-                 leaderboard_minutes: float = 15.0):
+                 market_enabled: bool = True, data_dir=None):
         super().__init__(daemon=True)
         self.port_arg, self.user_data = port, user_data
         self.interval = interval
-        self.market_minutes = market_minutes
         self.market_enabled = market_enabled
         self.market_list = list(MARKET_DEFAULT)
         self.lock = threading.Lock()
@@ -153,15 +137,11 @@ class GameReader(threading.Thread):
         self.target = None
         self.data: dict = {"connected": False, "why": "starting"}
         self.market: dict = {}
-        self.market_next = 0.0
-        self.market_queue: deque = deque()
         self.history: deque = deque(maxlen=720)   # (t, {currency: amount}) once a minute, 12 h
         self.slow = False                         # set by an add-on: read less often
         self.saved = History(data_dir) if data_dir else None
         self.leaderboards: dict = {}
-        self.leaderboard_minutes = leaderboard_minutes
-        self.board_next = 0.0
-        self.board_queue: deque = deque()
+        self.capture = Capture(port, user_data)
         self.stop = threading.Event()
 
     # -- connection
@@ -180,19 +160,14 @@ class GameReader(threading.Thread):
             self._connect()
         return self.session
 
-    def refresh_market(self):
-        with self.lock:
-            self.market_next = 0.0
-
     def set_market_list(self, names: list[str]):
         clean = [n for n in names if n in CURRENCIES and n != "credits"]
         with self.lock:
             self.market_list = clean or list(MARKET_DEFAULT)
-            self.market_queue.clear()
-            self.market_next = 0.0
 
     # -- loop
     def run(self):
+        self.capture.start()
         last_hist = 0.0
         while not self.stop.is_set():
             t0 = time.time()
@@ -232,46 +207,22 @@ class GameReader(threading.Thread):
             self.stop.wait(max(0.5, wait - (time.time() - t0)))
 
     def _market_step(self, s, now):
-        # One price request per poll (every few seconds), so a full sweep is spread out.
-        with self.lock:
-            if not self.market_queue and now >= self.market_next:
-                self.market_queue.extend(self.market_list)
-                self.market_next = now + self.market_minutes * 60
-            name = self.market_queue.popleft() if self.market_queue else None
-        if not name:
-            return
-        try:
-            r = s.evaluate(market_expr(name), timeout=6.0)
-        except Exception as exc:
-            r = {"ok": False, "error": str(exc)}
-        r = r if isinstance(r, dict) else {"ok": False}
-        r["at"] = time.time()
-        with self.lock:
-            old = self.market.get(name) or {}
-            if not r.get("ok") and old.get("ok"):
-                old["stale_error"] = r.get("error") or f"HTTP {r.get('status')}"
-                r = old
-            self.market[name] = r
-        if self.saved and r.get("ok") and r.get("at", 0) >= now:
-            self.saved.record_price(name, r)
+        for name in self.market_list:
+            at, d = self.capture.get(f"/api/market/listings/{name}")
+            if not isinstance(d, dict) or at <= (self.market.get(name) or {}).get("at", 0):
+                continue
+            r = dict(market_row(d), at=at)
+            with self.lock:
+                self.market[name] = r
+            if self.saved:
+                self.saved.record_price(name, r)
 
     def _board_step(self, s, now):
-        with self.lock:
-            if not self.board_queue and now >= self.board_next:
-                self.board_queue.extend(MINIGAMES)
-                self.board_next = now + self.leaderboard_minutes * 60
-            game = self.board_queue.popleft() if self.board_queue else None
-        if not game:
-            return
-        try:
-            r = s.evaluate(leaderboard_expr(game), timeout=6.0)
-        except Exception as exc:
-            r = {"ok": False, "error": str(exc)}
-        r = r if isinstance(r, dict) else {"ok": False}
-        r["at"] = time.time()
-        with self.lock:
-            if r.get("ok") or game not in self.leaderboards:
-                self.leaderboards[game] = r
+        for game in MINIGAMES:
+            at, d = self.capture.get(f"/api/minigames/{game}/leaderboard")
+            if isinstance(d, dict) and at > (self.leaderboards.get(game) or {}).get("at", 0):
+                with self.lock:
+                    self.leaderboards[game] = dict(board_row(d), at=at)
 
     def bid(self, name: str):
         m = self.market.get(name) or {}
@@ -313,8 +264,6 @@ class GameReader(threading.Thread):
         with self.lock:
             data = dict(self.data)
             market = {k: dict(v) for k, v in self.market.items()}
-            queue_left = len(self.market_queue)
-            nxt = self.market_next
             mlist = list(self.market_list)
             boards = {k: dict(v) for k, v in self.leaderboards.items()}
         rates = self.rates()
@@ -323,9 +272,7 @@ class GameReader(threading.Thread):
             price = 1.0 if k == "credits" else self.bid(k)
             if price and r:
                 income[k] = r * price
-        out = {"game": data, "market": {"rows": market, "next_sweep_at": nxt, "in_progress": queue_left,
-                                        "enabled": self.market_enabled, "list": mlist,
-                                        "minutes": self.market_minutes},
+        out = {"game": data, "market": {"rows": market, "enabled": self.market_enabled, "list": mlist},
                "rates": rates, "income": income, "leaderboards": boards}
         if self.saved:
             out["skills"] = self.saved.skill_view(data.get("timers") or {})

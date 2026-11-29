@@ -1,13 +1,8 @@
-"""Add-on interface: extra panels that run inside the dashboard server.
-
-The dashboard works on its own. An add-on is any object with some of the methods below;
-pass a list of them to ``server.main(addons=[...])`` from your own launcher.
-"""
+"""Add-on interface. Pass add-ons to ``server.main(addons=[...])``."""
 from __future__ import annotations
 
 
 class Addon:
-    """Base class with no-op defaults. Override what you need."""
 
     name = "addon"
 
@@ -22,15 +17,11 @@ class Addon:
         return {}
 
     def handle_get(self, path: str, query: dict) -> tuple[bytes, str, int] | None:
-        """Answer a GET for a path the dashboard does not serve itself, or return None.
-
-        /api/ paths reach this only with the page's token, like the built-in ones.
-        """
+        """Answer a GET the dashboard does not serve, or return None."""
         return None
 
     def page(self) -> str:
-        """HTML (styles, markup, scripts) added at the end of the page. Scripts can use
-        the ``SD`` object the page defines."""
+        """HTML added at the end of the page; scripts can use ``SD``."""
         return ""
 
 

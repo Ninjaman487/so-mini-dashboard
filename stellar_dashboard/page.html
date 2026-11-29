@@ -135,7 +135,6 @@ body.compact header { gap:8px; margin-bottom:8px; }
         <div>
           <div class="card"><h2>Lab <span class="count" id="labsub"></span></h2><div id="labmini"></div></div>
           <div class="card"><h2>Skills</h2>
-            <p class="sub">XP per hour is measured over the last few hours the dashboard was open; the time to the next level assumes that pace.</p>
             <div class="skills" id="skills"></div></div>
         </div>
         <div>
@@ -148,7 +147,7 @@ body.compact header { gap:8px; margin-bottom:8px; }
     <section data-view="resources" hidden>
       <div class="cols">
         <div class="card"><h2>Currencies and resources</h2>
-          <p class="sub">Value uses the best market buy order (what you could sell for now). Change per hour needs 10+ minutes of history; unchanged ones are left blank.</p>
+          <p class="sub">Valued at the best buy order.</p>
           <div class="tools"><label class="inline">Sort <select id="ressort">
             <option value="game">game order</option><option value="value">by value</option><option value="amount">by amount</option>
             <option value="change">by change per hour</option><option value="name">by name</option></select></label></div>
@@ -160,30 +159,27 @@ body.compact header { gap:8px; margin-bottom:8px; }
     <section data-view="lab" hidden>
       <div class="cols">
         <div class="card"><h2>Base buildings <span class="count" id="basecount"></span></h2>
-          <p class="sub">Finish times are in your local time. A moon marks queues that finish overnight (11 PM to 8 AM).</p>
+          <p class="sub">Local time. A moon marks queues that finish overnight.</p>
           <div id="basetable"></div></div>
         <div class="card"><h2>Lab buildings <span class="count" id="labcount"></span></h2>
-          <p class="sub">Idle buildings first after running ones; buildings at level 0 are not built yet.</p>
           <div id="labtable"></div></div>
       </div>
-      <p class="note">Read-only: queue, claim and cancel stay in the game.</p>
     </section>
 
     <section data-view="market" hidden>
       <div class="card"><h2>Market prices</h2>
         <p class="sub" id="marketsub"></p>
-        <div class="tools"><button class="btn" id="mrefresh">Refresh prices now</button></div>
         <div id="markettable"></div>
-        <p class="note">Trends come from prices saved on each update; they fill in as the dashboard runs. Prices are read with the same requests the game's Market page makes, one every few seconds. Buying and selling stay in the game.</p></div>
+</div>
     </section>
 
     <section data-view="progress" hidden>
       <div class="cols">
         <div class="card"><h2>Net worth <span class="count" id="worthsub"></span></h2>
-          <p class="sub">Credits plus every resource at its best buy order, saved every 10 minutes while the dashboard runs. One point per day.</p>
+          <p class="sub">Credits plus every resource at its best buy order.</p>
           <div id="worth"></div></div>
         <div class="card"><h2>Income per hour <span class="count" id="incomesub"></span></h2>
-          <p class="sub">Change per hour of each resource, valued at today's buy price. Needs 10+ minutes of history.</p>
+          <p class="sub">Change per hour, at today's buy price.</p>
           <div id="income"></div></div>
       </div>
       <div class="card"><h2>Minigame leaderboards</h2>
@@ -199,7 +195,6 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
 const nf = new Intl.NumberFormat();
 const isNum = v => typeof v === "number" && isFinite(v);
-// Full number up to 100K, then 538K / 1.55M / 2.4B / 1.2T.
 function short(v) {
   if (!isNum(v)) return "–";
   const a = Math.abs(v);
@@ -216,7 +211,6 @@ const dur = s => { if (!isNum(s)) return "–"; s = Math.max(0, Math.round(s));
 const clock = ms => new Date(ms).toLocaleString([], Math.abs(ms - Date.now()) > 5 * 86400e3
   ? {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"} : {weekday:"short", hour:"numeric", minute:"2-digit"});
 const ago = t => t ? dur(Date.now()/1000 - t) + " ago" : "–";
-// The game stores some times in seconds and some in milliseconds.
 const toMs = v => !isNum(v) || v <= 0 ? null : v > 1e12 ? v : v > 1e9 ? v * 1000 : null;
 const overnight = ms => { const h = new Date(ms).getHours(); return h >= 23 || h < 8; };
 async function api(path, opts={}) {
@@ -256,7 +250,6 @@ $("theme").onclick = () => { root.dataset.theme = root.dataset.theme === "dark" 
 function setCompact(on) { document.body.classList.toggle("compact", on); $("compact").setAttribute("aria-pressed", on); $("compact").textContent = "Compact: " + (on ? "on" : "off"); localStorage.setItem("sd-compact", on ? "1" : "0"); }
 setCompact(localStorage.getItem("sd-compact") === "1");
 $("compact").onclick = () => setCompact(!document.body.classList.contains("compact"));
-// Add-ons register here; see addons.py. Each hook list is called with the arguments noted.
 const hooks = {tick: [], show: [], needs: [], boardRows: []};   // (S) · (tab) · (add, S) · (boardKey, S) -> [[label, html]]
 let tab = localStorage.getItem("sd-tab") || "overview";
 function showTab(t) {
@@ -295,14 +288,11 @@ function gameHint() {
 }
 
 // ---------- needs-you strip
-// Tiles only for things you can act on now, or that end within two hours; other timers go
-// on the "Coming up" line underneath.
 const SOON_MS = 2 * 3600e3;
 function needTiles() {
   const g = S.game, T = g.timers || {}, now = Date.now(), tiles = [];
   const add = (key, label, value, sub, attn, soon, alertMsg) => tiles.push({key, label, value, sub, attn, soon: soon ?? Infinity, alertMsg});
   const left = ms => ms - now;
-  // lab: finished queues and idle buildings (running ones are on the Lab card)
   const rows = labRowsNow();
   for (const r of rows.filter(r => r.queued)) {
     const done = r.remaining_s <= 0;
@@ -312,7 +302,6 @@ function needTiles() {
   }
   const idle = rows.filter(r => !r.queued && r.built);
   if (idle.length) add("lab:idle", "Idle lab buildings", String(idle.length), idle.map(r => r.name).join(", "), true, 0, null);
-  // offline actions for battle and gather
   for (const [k, label] of [["battle", "Battling"], ["gather", "Gathering"]]) {
     const t = T[k]; if (!t) continue;
     const end = toMs(t.offline_until);
@@ -321,12 +310,10 @@ function needTiles() {
           l < 3600e3, l, l <= 0 ? `${label}: offline actions ran out` : null);
     } else if (!t.active) add(k, label, "Stopped", t.level != null ? `Level ${t.level}` : "", true, 0, null);
   }
-  // engine
   const e = T.explore || {};
   const ready = toMs(e.engine_ready_at);
   if (!e.travelling && ready && left(ready) > 0) add("engine", "Engine cooldown", dur(left(ready) / 1000), "Ready " + clock(ready), false, left(ready), null);
   else if (!e.travelling && (ready !== null || e.fuel != null)) add("engine", "Engine", "Ready", isNum(e.fuel) ? `Fuel ${short(e.fuel)}` : "", true, 0, "Engine ready to jump");
-  // boosts and premium
   for (const b of T.boosts || []) { const end = toMs(b.end); if (!end || end < now) continue;
     add("boost:" + b.name, "Boost · " + pretty(b.name), dur(left(end) / 1000), "Ends " + clock(end), left(end) < 1800e3, left(end), null); }
   const pe = toMs(T.premium?.end);
@@ -351,7 +338,6 @@ function renderNeeds() {
 }
 
 // ---------- resources
-// The game's own node types; the last resource in each is the rare one.
 const GROUPS = [
   ["Rocky", "var(--c1)", ["copper", "gold", "platinum", "silver", "dark_matter"]],
   ["Icy", "var(--c0)", ["carbon", "nitrogen", "sulfur", "water", "silicon"]],
@@ -359,7 +345,6 @@ const GROUPS = [
   ["Crystal", "var(--c4)", ["diamond", "emerald", "ruby", "sapphire", "cobalt"]],
   ["Currencies", "var(--c3)", ["credits", "stellar_tokens", "quantum_cores", "cosmic_dust", "catalyst_parts"]],
 ];
-// Materials, in the game's own categories and order.
 const MAT_GROUPS = [
   ["Laboratory Materials", ["warp capsule", "enhanced warp capsule", "metal scrap", "anomaly"]],
   ["Enemy Drop Materials", ["bones", "ectoplasm", "frost shard", "cog", "flame", "slime", "horn", "condensed sand"]],
@@ -369,7 +354,6 @@ const MAT_GROUPS = [
                              "microcircuits", "fusion cells", "fuel cell casing", "unstable fuel"]],
   ["Base Module Products", ["aerolite", "cryovita", "ferricrystal", "luminaris", "argoflux"]],
 ];
-// Which building makes each product, in the game's building order.
 const MADE_BY = {"ingots": "Foundry", "refined crystals": "Refinery", "high end crystals": "Crystal Synthesis Lab",
   "propulsors": "Noble Gas Processing Station", "nanoconductors": "Nanotech Complex", "microcircuits": "Circuit Integration Facility",
   "fusion cells": "Energetic Fusion Center", "fuel cell casing": "Module Assembly Plant", "unstable fuel": "Fuel Lab",
@@ -414,7 +398,6 @@ function renderResources() {
     {h:"Amount", f:r => short(r.v)}, {h:"Per hour", f:r => rateCell(r.r)},
     {h:"Sell price", f:r => r.k === "credits" ? "" : short(bestBid(r.k))}, {h:"Value", f:r => short(r.val)}], $("ressort").value)
     + `<p class="note">Total priced: <b>${short(total)}</b> credits.</p>`;
-  // Overview: one line per group, in credits (the full list is on the Resources tab).
   const perHour = r => r.k === "credits" ? r.r : (isNum(r.r) && bestBid(r.k) != null ? r.r * bestBid(r.k) : null);
   const groups = [...GROUPS, ["Other", "var(--muted)"]].map(([name, color]) => {
     const inG = rows.filter(r => r.g[0] === name);
@@ -424,7 +407,7 @@ function renderResources() {
   const cr = (g.currency || {}).credits;
   $("resmini").innerHTML = `<table><tr><th>Group</th><th class="n">Value</th><th class="n">Per hour</th></tr>
     ${groups.map(x => `<tr><td><span class="gdot" style="background:${x.color}"></span>${esc(x.name)}</td><td class="n">${x.val ? short(x.val) : "–"}</td><td class="n">${rateCell(x.ph)}</td></tr>`).join("")}</table>
-    <p class="note">In credits at the best buy order${isNum(cr) ? `; ${short(cr)} credits on hand` : ""}. Every resource is on the Resources tab.</p>`;
+    <p class="note">In credits at the best buy order${isNum(cr) ? `; ${short(cr)} credits on hand` : ""}.</p>`;
   const mats = g.materials || [];
   let mbody = "";
   for (const [gname, names] of [...MAT_GROUPS, ["Other", null]]) {
@@ -466,7 +449,6 @@ function renderLab() {
   $("basetable").innerHTML = labTable(base, true);
   $("labtable").innerHTML = labTable(lab, true);
   $("labsub").textContent = labCount(rows);
-  // Overview: running queues only; idle buildings in one line.
   const running = rows.filter(r => r.queued), idle = rows.filter(r => !r.queued && r.built);
   $("labmini").innerHTML = (running.length ? labTable(running, false) : `<div class="empty">No queues running.</div>`)
     + (idle.length ? `<p class="note"><span class="warnt">Idle:</span> ${idle.map(r => esc(r.name)).join(", ")}</p>` : "");
@@ -477,10 +459,9 @@ function renderLab() {
 function renderMarket() {
   const m = S.market;
   if (!m.enabled) { $("marketsub").textContent = "Market prices are off (started with --no-market)."; $("markettable").innerHTML = ""; return; }
-  $("marketsub").textContent = m.in_progress ? `Updating prices… ${m.in_progress} left.` :
-    m.next_sweep_at ? `Next update ${clock(m.next_sweep_at*1000)} (every ${m.minutes} min).` : "Waiting for the game.";
+  $("marketsub").textContent = "Prices update when you look at a resource on the game's Market page.";
   const rows = Object.keys(m.rows).map(k => ({k, g:groupOf(k), val:0, v:0}));
-  if (!rows.length) { $("markettable").innerHTML = `<div class="empty">${S.game.ok ? "Fetching the first prices…" : esc(gameHint())}</div>`; return; }
+  if (!rows.length) { $("markettable").innerHTML = `<div class="empty">${S.game.ok ? "No prices yet. Open the Market in the game." : esc(gameHint())}</div>`; return; }
   const cell = (r, f) => { const x = m.rows[r.k]; return x && x.ok ? f(x) : ""; };
   const T = S.trends || {}, held = S.game.currency || {};
   const thin = (k, x) => isNum(held[k]) && isNum(x.buy?.[0]?.quantity) && held[k] > x.buy[0].quantity;
@@ -494,7 +475,6 @@ function renderMarket() {
     {h:"Sell depth", f:r => cell(r, x => short(x.sell?.[0]?.quantity))},
     {h:"Updated", f:r => esc(ago(m.rows[r.k].at)) + (m.rows[r.k].stale_error ? ' <span class="flag bad">stale</span>' : "")}], "game", false);
 }
-$("mrefresh").onclick = () => api("/api/market/refresh", {method:"POST", body:"{}"}).catch(() => {});
 
 // ---------- skills and account
 const SKILLS = [["battle", "Battling"], ["gather", "Gathering"], ["craft", "Crafting"], ["explore", "Exploring"]];
@@ -565,7 +545,7 @@ function renderBoards() {
     const b = L[key], extra = hooks.boardRows.flatMap(f => f(key, S) || []);
     const meta = r => [r.wave != null ? `wave ${r.wave}` : "", r.kills != null ? `${short(r.kills)} kills` : ""].filter(Boolean).join(", ");
     let body;
-    if (!b) body = `<div class="empty">${S.game.ok ? "Loading…" : esc(gameHint())}</div>`;
+    if (!b) body = `<div class="empty">${S.game.ok ? "Open this leaderboard in the game." : esc(gameHint())}</div>`;
     else if (!b.ok) body = `<div class="empty">Could not read the leaderboard${b.status ? ` (HTTP ${esc(b.status)})` : ""}.</div>`;
     else body = `<table><tr><th>#</th><th>Player</th><th class="n">Score</th><th></th></tr>
       ${(b.top || []).map((r, i) => `<tr><td>${r.rank ?? i + 1}</td><td>${esc(r.username)}</td><td class="n">${short(r.score)}</td><td class="mut">${esc(meta(r))}</td></tr>`).join("")}</table>
@@ -577,7 +557,7 @@ function renderBoards() {
     return `<div class="board"><h3>${esc(title)}</h3>${body}</div>`;
   }).join("");
   const at = Math.max(0, ...Object.values(L).map(b => b.at || 0));
-  $("boardsub").textContent = "This week's top five and your entry." + (at ? ` Read ${ago(at)}; refreshed every 15 minutes.` : "");
+  $("boardsub").textContent = "This week's top five and your entry." + (at ? ` Read ${ago(at)}.` : "");
 }
 
 function renderConn() {
@@ -607,7 +587,6 @@ window.SD = {
   get S() { return S; }, get tab() { return tab; }, TOKEN, hooks, $, esc, nf, isNum, short, num, pretty, dur, clock, ago, toMs,
   api, spark, lineChart, alertOnce, showTab, addTab, renderBoards: () => { if (S && tab === "progress") renderBoards(); },
 };
-// Start once every script on the page has run, so add-on tabs exist before the saved tab is restored.
 addEventListener("DOMContentLoaded", () => {
   showTab(tab);
   setInterval(tick, 2000); tick();

@@ -21,8 +21,6 @@ def boss_dmg(level: int) -> int:
     return math.floor(5 * level * 1.049 ** level)
 
 
-# Gather room size, measured on 41 gather rooms in recorded replays (levels 60-74, every one
-# exact).
 SERVER_NODE_BASE = 75685.904
 SERVER_NODE_GROWTH = 1.057
 

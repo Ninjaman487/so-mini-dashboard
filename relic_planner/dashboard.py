@@ -1,12 +1,4 @@
-"""Dungeons tab for the dashboard, as a built-in add-on. Read-only.
-
-Shows today's solo dungeon picks, every open entrance, the upgrade what-if, a relic tracker
-and a replay player for your recent runs. The tab opens at once with the last read and the
-game is read again in the background at most once an hour. The entrance list comes from the
-shared copy (shared.py) while it is at most 75 minutes old; otherwise, and on Refresh, it is
-read from the game server too. Which entrances you have Voyager access to is only in the live
-list, so it is remembered from the last live read.
-"""
+"""Dungeons tab."""
 from __future__ import annotations
 
 import json
@@ -19,9 +11,9 @@ from stellar_dashboard.addons import Addon
 HERE = Path(__file__).resolve()
 
 PANEL = HERE.with_name("dungeons_panel.html")
-CACHE_SECONDS = 3600            # read your game at most once an hour
-RETRY_SECONDS = 60              # after a failed read
-SHARED_MAX_AGE = 1.25 * 3600    # use the shared entrance list while it is at most this old
+CACHE_SECONDS = 3600
+RETRY_SECONDS = 60
+SHARED_MAX_AGE = 1.25 * 3600
 
 
 def _json(obj, code=200):
@@ -38,18 +30,16 @@ class DungeonsAddon(Addon):
         self.error = None
         self.at = 0.0
         self.args = None
-        self.busy = False        # a background game read is running
-        self.tried = 0.0         # last read attempt, so a failing read is not retried on every request
-        self.saved = None        # last read, kept so the tab opens at once with it
-        self.recorded = None     # the read predictions were last recorded for
+        self.busy = False
+        self.tried = 0.0
+        self.saved = None
+        self.recorded = None
 
     def add_arguments(self, ap):
-        ap.add_argument("--dungeon-log-pages", type=int, default=2,
-                        help="Pages of 50 solo dungeon logs to read for the Dungeons tab")
         ap.add_argument("--no-shared-data", action="store_true",
-                        help="Always read dungeon entrances and squadrons from the game server, not the shared copy")
+                        help="Do not download the shared dungeon entrance and squadron lists")
         ap.add_argument("--import-replays", metavar="FILE",
-                        help="Add replays saved with --save-replays to the replay player")
+                        help="Add replays from a saved file to the replay player")
 
     def start(self, ctx):
         from .tracker import PredictionLog
@@ -65,7 +55,7 @@ class DungeonsAddon(Addon):
         try:
             self.data = json.loads(self.saved.read_text(encoding="utf-8"))
             self.at = float(self.data.get("now") or self.saved.stat().st_mtime)
-            self.recorded = self.data.get("now")      # already recorded when it was read
+            self.recorded = self.data.get("now")
         except (OSError, ValueError, TypeError, AttributeError):
             self.data = None
         files = [Path(ctx.args.import_replays)] if getattr(ctx.args, "import_replays", None) else []
@@ -99,13 +89,16 @@ class DungeonsAddon(Addon):
 
     def _read(self, live: bool = False) -> dict:
         from .reader import read_game
+        from .replay_view import seen_replays
         r = self.reader
-        doc = None if live else self.feed.fresh(SHARED_MAX_AGE)
+        cap = getattr(r, "capture", None)
+        doc = self.feed.fresh(SHARED_MAX_AGE)
         data = read_game(getattr(r, "port", None) or getattr(r, "port_arg", None), getattr(r, "user_data", None),
-                         log_pages=getattr(self.args, "dungeon_log_pages", 2),
-                         shared=doc["dungeons"] if doc else None)
-        data["shared_at"] = doc["generated_at"] if doc else None
-        self._voyager(data, live=doc is None)
+                         capture=cap, shared=doc["dungeons"] if doc else None,
+                         shared_at=doc["generated_at"] if doc else None)
+        data["shared_at"] = doc["generated_at"] if doc and not data.get("seen_at") else None
+        self._voyager(data, live=bool(data.get("seen_at")))
+        self.replays.add_raw([{"replay": d} for d in seen_replays(cap)])
         return data
 
     def _update(self, live: bool = False):
@@ -126,16 +119,18 @@ class DungeonsAddon(Addon):
                 self.busy = False
 
     def _kick(self, force):
-        """Start a background game read if one is due. Call with the lock held."""
+        """Start a read if due. Call with the lock held."""
         now = time.time()
+        cap = getattr(self.reader, "capture", None)
         newer = (self.data is not None and now - self.at > RETRY_SECONDS
                  and self.feed.newer_than(self.data.get("shared_at") or 0, SHARED_MAX_AGE, now))
+        newer = newer or bool(cap and cap.newest(("/api/dungeons/",)) > max(self.at, self.tried))
         if not self.busy and (force or newer or (now - self.at > CACHE_SECONDS and now - self.tried > RETRY_SECONDS)):
             self.busy, self.tried = True, now
             threading.Thread(target=self._update, args=(bool(force),), daemon=True, name="dungeons-read").start()
 
     def _replays(self, path, query):
-        from .replay_view import fetch_replay, run_list
+        from .replay_view import run_list, seen_replay
         if path == "/api/dungeons/replays":
             runs = {r["id"]: r for r in self.replays.known()}
             runs.update({r["id"]: r for r in run_list((self.data or {}).get("logs") or [])})
@@ -146,8 +141,7 @@ class DungeonsAddon(Addon):
         try:
             return _json({"ok": True, "replay": self.replays.get(
                 query.get("id") or "",
-                lambda i: fetch_replay(i, getattr(r, "port", None) or getattr(r, "port_arg", None),
-                                       getattr(r, "user_data", None)))})
+                lambda i: seen_replay(getattr(r, "capture", None), i))})
         except Exception as exc:  # noqa: BLE001 - shown on the page
             return _json({"ok": False, "why": f"Could not load the replay: {exc}"})
 
@@ -164,8 +158,6 @@ class DungeonsAddon(Addon):
                 return v if v >= 0 else None
             except ValueError:
                 return None
-        # Answers at once with the last read (saved across restarts) and reads the game again in
-        # the background when that read is over a minute old, or when Refresh is pressed.
         with self.lock:
             self._kick(query.get("refresh") == "1")
             data, error, busy = self.data, self.error, self.busy

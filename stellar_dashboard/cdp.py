@@ -1,9 +1,4 @@
-"""Minimal read-only Chrome DevTools Protocol client for the Stellar Odyssey window.
-
-The dashboard only reads: it evaluates read-only expressions and captures screenshots.
-It never sends input events, never sets breakpoints and never calls the game's own
-actions. Connections are refused unless the endpoint is on this machine.
-"""
+"""Read-only DevTools client for the game window."""
 from __future__ import annotations
 
 import json
@@ -17,7 +12,7 @@ from urllib.parse import urlparse
 
 try:
     import websocket
-except ImportError:  # reported to the user by the server
+except ImportError:
     websocket = None
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -47,7 +42,7 @@ def get_json(url: str, timeout: float = 2.0):
 
 
 def find_port(user_data: str | None = None, port: int | None = None) -> int | None:
-    """Return the live DevTools port of the game, or None. The port file can be stale."""
+    """The game's live DevTools port, or None."""
     if port:
         return port
     roots = [Path(user_data).expanduser()] if user_data else candidate_roots()
@@ -88,7 +83,6 @@ class CDPError(RuntimeError):
 
 
 class Session:
-    """One websocket to one page target. Thread-safe; every call has a deadline."""
 
     def __init__(self, ws_url: str):
         if websocket is None:

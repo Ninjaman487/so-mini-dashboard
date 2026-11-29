@@ -1,11 +1,4 @@
-"""How many relics a run pays.
-
-Measured from your solo dungeon replays (62 cleared levels across 5 runs, every one exact):
-each level you clear pays floor(2.2 * level * (1 + reward% / 100)) relics. The level you fail
-pays nothing, and the number of rooms and the difficulty modifier make no difference.
-The game computes this on the server, so check_logs() re-tests it on every run of the planner
-and says so if a game update changes it.
-"""
+"""How many relics a run pays."""
 from __future__ import annotations
 
 import math
@@ -57,6 +50,5 @@ def check_logs(logs: list[dict]) -> RelicModel:
     return m
 
 
-# Kept for callers of the earlier version.
 def fit(logs: list[dict]) -> RelicModel:
     return check_logs(logs)
