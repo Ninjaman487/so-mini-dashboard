@@ -86,8 +86,10 @@ const pct = v => (v > 0 ? "+" : "") + v + "%";
 const access = a => `<span class="dg-tag ${a}">${{here:"In this system", voyager:"Voyager access", travel:"Travel there"}[a] || esc(a)}</span>`;
 const ends = r => r.ends ? esc(SD.pretty(r.ends)) + (r.weak_stats?.length ? ` (${esc(r.weak_stats.join("/"))})` : "") : "–";
 const left = s => s == null ? "?" : s <= 0 ? "expired" : dur(s);
+// "Closes in" cells count down in place, so the list is not rebuilt every second.
+const leftCell = s => s == null ? "?" : `<span class="dg-left" data-exp="${Math.round(at / 1000 + s)}">${left(s)}</span>`;
 const cost = c => Object.entries(c || {}).map(([k, v]) => `${short(v)} ${esc(SD.pretty(k))}`).join(", ");
-let V = null, busy = false, at = 0;
+let V = null, busy = false, at = 0, again = false;
 
 const dgRoot = document.querySelector(".dg-t");
 const setDetail = on => { dgRoot.classList.toggle("dg-detail", on); $("dgdetail").textContent = "Details: " + (on ? "on" : "off"); localStorage.setItem("dg-detail", on ? "1" : ""); };
@@ -111,7 +113,7 @@ function stamp() {
   $("dgread").textContent = (when ? "Updated " + when : "") + (V.updating ? (when ? " · " : "") + "updating…" : "");
 }
 async function load(refresh) {
-  if (busy) return; busy = true;
+  if (busy) { again = true; return; } busy = true; again = false;
   const q = new URLSearchParams();
   if (refresh) q.set("refresh", "1");
   if (lim.here !== "") q.set("max_here", lim.here);
@@ -119,7 +121,7 @@ async function load(refresh) {
   if (picks.length) q.set("pick", picks.join(","));
   try { V = await api("/api/dungeons" + (q.toString() ? "?" + q : "")); at = Date.now(); render(); if (V.ok && !RP.v && !RP.listed) { RP.listed = true; rpList(); } }
   catch (e) { $("dgmsg").innerHTML = `<div class="empty">Could not reach the dashboard server (${esc(e.message)}).</div>`; }
-  finally { busy = false; stamp(); clearTimeout(poll); if (V && V.updating) poll = setTimeout(() => load(false), 3000); }
+  finally { busy = false; stamp(); clearTimeout(poll); if (again) load(false); else if (V && V.updating) poll = setTimeout(() => load(false), 3000); }
 }
 $("dgrefresh").onclick = () => load(true);
 
@@ -146,7 +148,7 @@ function render() {
   $("dgplan").innerHTML = plan.length ? plan.map((r, i) => `<div class="dg-pick">
       <div style="display:flex;justify-content:space-between;gap:8px"><b>${i + 1}. ${esc(r.system)}</b>${access(r.access)}</div>
       <div class="r">${short(r.relics)} <span class="mut" style="font-size:13px;font-weight:500">relics</span></div>
-      ${kv([["Levels", `${r.start_level} → ${r.highest}`], ["Closes in", left(r.expires_in)], ["Reward", pct(r.reward_modifier), 1],
+      ${kv([["Levels", `${r.start_level} → ${r.highest}`], ["Closes in", leftCell(r.expires_in)], ["Reward", pct(r.reward_modifier), 1],
             ["Weakness", esc(r.boss_weakness || "–"), 1],
             ["Power-Up", r.powerup ? `${esc(r.powerup)} <span class="pos">+${short(r.powerup_gain)}</span>${r.powerup_owned != null ? ` <span class="mut">(have ${num(r.powerup_owned)})</span>` : ""}` : "–"],
             ["Obsidian", num(r.powers?.obsidian ?? 0)], ["Ivory", num(r.powers?.ivory ?? 0)],
@@ -172,17 +174,21 @@ function render() {
   }
 
   $("dgentsub").textContent = V.entrances.length ? `${V.entrances.length}` : "";
-  $("dgents").innerHTML = V.entrances.length ? `<div class="dg-scroll"><table class="dg-tight"><tr><th title="Tick to choose your own plan">Plan</th><th>System</th><th class="n">Coordinates</th><th>Access</th><th class="n" title="Distance from you">You</th><th class="n" title="Distance from nearest station">Station</th><th class="n">Closes</th><th class="dg-x">Rooms</th>
+  const entsBox = $("dgents").querySelector(".dg-scroll"), entsTop = entsBox ? entsBox.scrollTop : 0;
+  const entsHtml = V.entrances.length ? `<div class="dg-scroll"><table class="dg-tight"><tr><th title="Tick to choose your own plan">Plan</th><th>System</th><th class="n">Coordinates</th><th>Access</th><th class="n" title="Distance from you">You</th><th class="n" title="Distance from nearest station">Station</th><th class="n">Closes</th><th class="dg-x">Rooms</th>
       <th class="n dg-x">Reward</th><th class="n dg-x" title="Difficulty">Diff.</th><th class="dg-x">Weakness</th><th class="n">Levels</th><th class="dg-x">Ends on</th>
       <th class="n">Relics</th><th class="n" title="Obsidian">Obs</th><th class="n" title="Ivory">Ivo</th><th class="n">Iron</th><th class="n">Onyx</th><th class="n" title="Estimated start level of your next run if you run this one now">Next</th><th>Best Power-Up</th></tr>
     ${V.entrances.map(r => `<tr class="${r.usable && !r.too_far ? "" : "dg-off"}"><td><input type="checkbox" class="dg-cb" data-id="${esc(r.id || "")}"${(V.manual ? r.picked : r.in_plan) ? " checked" : ""}${r.usable && r.id ? "" : " disabled"}></td><td>${r.in_plan ? "★ " : ""}${esc(r.system)}${!r.usable ? ' <span class="mut">(ran)</span>' : r.too_far ? ' <span class="mut">(too far)</span>' : ""}</td><td class="n">${esc(r.coords || "–")}</td>
-      <td>${access(r.access)}</td><td class="n">${ly(r.dist_here)}</td><td class="n" title="${esc(r.station || "")}">${ly(r.dist_station)}</td><td class="n">${left(r.expires_in)}</td><td class="dg-rooms dg-x">${rooms(r.rooms)}</td>
+      <td>${access(r.access)}</td><td class="n">${ly(r.dist_here)}</td><td class="n" title="${esc(r.station || "")}">${ly(r.dist_station)}</td><td class="n">${leftCell(r.expires_in)}</td><td class="dg-rooms dg-x">${rooms(r.rooms)}</td>
       <td class="n dg-x">${pct(r.reward_modifier)}</td><td class="n dg-x">${pct(r.difficulty_modifier)}</td><td class="dg-x">${esc(r.boss_weakness || "–")}</td>
       <td class="n">${r.highest ? `${V.start_level} → ${r.highest}` : "–"}</td><td class="dg-x">${ends(r)}</td><td class="n">${short(r.relics)}</td>
       ${["obsidian", "ivory", "iron", "onyx"].map(k => `<td class="n">${r.powers ? num(r.powers[k] ?? 0) : "–"}</td>`).join("")}
       <td class="n">${r.next_start}${r.next_start !== V.start_level ? ` <span class="mut">(${r.next_start > V.start_level ? "+" : ""}${r.next_start - V.start_level})</span>` : ""}</td>
       <td>${r.powerup ? `${esc(r.powerup)} <span class="pos">+${short(r.powerup_gain)}</span>` : "–"}</td></tr>`).join("")}</table></div>`
     : `<div class="empty">No solo dungeon entrances are open.</div>`;
+  if (entsHtml !== $("dgents").dataset.html) {
+    $("dgents").innerHTML = entsHtml; $("dgents").dataset.html = entsHtml;
+  }
   if (V.manual) { const open = new Set(V.entrances.map(r => r.id)); const kept = picks.filter(id => open.has(id)); if (kept.length !== picks.length) { picks = kept; savePicks(); } }
   else if (picks.length) { picks = []; savePicks(); }
   for (const cb of $("dgents").querySelectorAll(".dg-cb")) cb.onchange = () => {
@@ -192,6 +198,7 @@ function render() {
   };
   const box = $("dgents").querySelector(".dg-scroll"), trs = box ? box.querySelectorAll("tr") : [];
   if (box) box.style.maxHeight = trs.length > 11 ? (trs[10].offsetTop + trs[10].offsetHeight + 1) + "px" : "";
+  if (box && box.scrollTop !== entsTop) box.scrollTop = entsTop;   // after the height is set, or it snaps to the top
 
   const U = V.upgrades;
   if (!U) { $("dgupsub").textContent = ""; $("dgsetup").innerHTML = `<div class="empty">Open Dungeons > Setup in the game.</div>`; $("dgups").innerHTML = $("dgbest").innerHTML = ""; }
@@ -344,6 +351,6 @@ document.addEventListener("keydown", e => {
 hooks.show.push(t => { if (t === "dungeons") load(false); });   // cheap: the server decides when to read the game
 setInterval(() => { if (SD.tab === "dungeons" && Date.now() - at > 60000) load(false); }, 5000);
 // Ticks the "closes in" times between reads.
-setInterval(() => { if (SD.tab === "dungeons" && V && V.ok) { for (const r of V.entrances) if (r.expires_in != null) r.expires_in -= 1; render(); } }, 1000);
+setInterval(() => { if (SD.tab !== "dungeons") return; const now = Date.now() / 1000; for (const el of document.querySelectorAll(".dg-left")) el.textContent = left(Math.round(+el.dataset.exp - now)); }, 1000);
 })();
 </script>
