@@ -1,0 +1,192 @@
+"""Solo dungeon stats worked out from the game API's /user answer.
+
+Same numbers the game's Dungeons page shows (DungeonStore.soloPlayerStats), computed the way the
+server does: no rounding until the end, damage, HP, craft and explore floored there, gather not.
+Squadron battlefield tile boosts are left out, as the server leaves them out.
+
+Gather also takes the bonuses the Gathering page lists under Resources, added together: squadron
+Amplifier, Reputation, squadron dungeon level, icy base, Companions, Battlefield, Subscription and
+gathering-yield catalysts. Global boosts are not part of it, and the Dog is a multiplier of its own.
+"""
+from __future__ import annotations
+
+import math
+
+WEAKNESS_TYPES = ("energy", "electromagnetic", "explosive", "incendiary", "kinetic", "chemical")
+ACTIVITIES = ("battling", "gathering", "crafting", "exploring")
+STAT_NAMES = ("damage", "hp", "gather", "craft", "explore")
+SLOTS = ("weapon", "shield", "laser", "probes", "engine", "sensors")
+
+RARITY = {"normal": 1, "uncommon": 1.5, "rare": 2, "unique": 2.5, "epic": 3, "legendary": 4}
+CATALYST_BASE_GATHERING_YIELD = 10
+AMPLIFIER_PER_LEVEL = 2          # spaceStationIncomeBoost
+SUBSCRIPTION = 10                # premiumBonusMultiplier
+ICY_BASE = 10
+
+
+def _num(d, *path):
+    for k in path:
+        if not isinstance(d, dict) or k not in d:
+            return None
+        d = d[k]
+    return d if isinstance(d, (int, float)) and not isinstance(d, bool) else None
+
+
+def _pet(user: dict, name: str) -> float:
+    """1 + level/100 when the pet sits in a pet slot, else 1."""
+    for s in user.get("pet_slots") or []:
+        p = (s or {}).get("pet") or {}
+        if p.get("name") == name and isinstance(p.get("level"), (int, float)):
+            return 1 + p["level"] / 100
+    return 1
+
+
+def _setup(dn: dict, activity: str, short: str, skill) -> float | None:
+    a = dn.get(activity) or {}
+    boost, tier = _num(a, f"{short}_boost"), _num(a, f"{short}_tier")
+    if boost is None or tier is None or skill is None:
+        return None
+    return (1 + boost / 100) * (1 + tier / 100) * (1 + skill / 100)
+
+
+def dungeon_level_bonus(level: int) -> int:
+    """Squadron dungeon bonus %: 5 per level up to 5, 4 up to 10, 3 up to 20, then 2."""
+    t = min(level, 5) * 5
+    if level > 5:
+        t += min(level - 5, 5) * 4
+    if level > 10:
+        t += min(level - 10, 10) * 3
+    if level > 20:
+        t += (level - 20) * 2
+    return t
+
+
+def catalyst_bonus(ship: dict, stat: str, base: float) -> float:
+    """Sum of one catalyst stat over the six ship parts (default profile), halved ones at half."""
+    total = 0.0
+    for slot in SLOTS:
+        for c in (ship.get(slot) or {}).get("catalysts") or []:
+            if (c or {}).get("stat") != stat or c.get("activity", "default") not in (None, "default"):
+                continue
+            v = base * RARITY.get(c.get("rarity"), 1) * (c.get("range") or 0) / 100
+            total += v * 0.5 if c.get("halved") else v
+    return total
+
+
+def gathering_bonus(user: dict) -> float | None:
+    """The Gathering page's Resources bonuses, in %, added together (Dog and Global boosts excluded)."""
+    if not all(k in user for k in ("reputation", "companionBonuses", "battlefield", "premium")):
+        return None
+    sq = user.get("squadron") or {}
+    amp = next((b.get("level") or 0 for b in sq.get("buildings") or [] if (b or {}).get("name") == "Amplifier"), 0)
+    runs = _num(sq, "dungeons", "statistics", "gatheringRuns", "highest") or 0
+    battlefield = sum(_num(t, "rewards", "amount") or 0 for t in user.get("battlefield") or []
+                      if ((t or {}).get("rewards") or {}).get("bonus") == "gathering")
+    return (amp * AMPLIFIER_PER_LEVEL
+            + (_num(user, "reputation") or 0)
+            + dungeon_level_bonus(int(runs))
+            + (ICY_BASE if (user.get("base") or {}).get("bodyType") == "icy" else 0)
+            + (_num(user, "companionBonuses", "gathering_yield") or 0)
+            + battlefield
+            + (SUBSCRIPTION if user.get("premium") else 0)
+            + catalyst_bonus(user.get("ship") or {}, "gathering_yield", CATALYST_BASE_GATHERING_YIELD))
+
+
+def _weakness(ship: dict) -> dict:
+    out = dict.fromkeys(WEAKNESS_TYPES, 0)
+    for slot in ("weapon", "shield"):
+        part = ship.get(slot) or {}
+        if part.get("anomaly"):
+            for t in out:
+                out[t] += 30
+            continue
+        hits = [str(b).lower() for b in part.get("bonuses") or [] if str(b).lower() in out]
+        for t in hits:
+            out[t] += 30 if len(hits) == 1 else 15
+    return out
+
+
+def solo_stats_from_user(user: dict) -> dict | None:
+    """Solo dungeon stats shaped like the game's soloPlayerStats; None for a stat whose inputs are missing."""
+    if not isinstance(user, dict):
+        return None
+    ship, sk, dn = user.get("ship") or {}, user.get("skills") or {}, user.get("dungeons") or {}
+    if not ship or not sk or not dn:
+        return None
+    val = lambda slot: _num(ship, slot, "value")
+    st = user.get("stats") or {}
+    parts = [_num(st, k) for k in ("power", "precision", "evasion", "hull", "available")]
+    sb = sum(parts) // 4 if None not in parts else None
+    battle = _setup(dn, "battling", "battle", _num(sk, "dungeon_battle_boost"))
+    dragon = _pet(user, "Dragon")
+    out = dict.fromkeys(STAT_NAMES)
+
+    atk = [_num(sk, "battling_weapon_boost"), _num(sk, "battling_precision_boost")]
+    if sb is not None and battle and val("weapon") is not None and None not in atk:
+        out["damage"] = math.floor((sb + val("weapon")) * (1 + sum(atk) / 100) * dragon * battle)
+    dfn = [_num(sk, "battling_evasion_boost"), _num(sk, "battling_hull_boost")]
+    clones = user.get("clones")
+    if sb is not None and battle and val("shield") is not None and None not in dfn and isinstance(clones, list):
+        out["hp"] = math.floor((sb + val("shield")) * (1 + sum(dfn) / 100) * len(clones) * dragon * battle)
+
+    explore = _setup(dn, "exploring", "explore", _num(sk, "dungeon_explore_boost"))
+    voy = _num(sk, "voyager_reward_boost")
+    if explore and voy is not None and val("engine") is not None and val("sensors") is not None:
+        out["explore"] = math.floor((val("engine") + val("sensors")) * (1 + 2 * voy / 100)
+                                    * _pet(user, "Owl") * explore)
+
+    craft = _setup(dn, "crafting", "craft", _num(sk, "dungeon_craft_boost"))
+    level, eff = _num(user, "levels", "crafting_level"), _num(sk, "base_module_efficiency_boost")
+    values = [val(s) for s in SLOTS]
+    mods = (user.get("base") or {}).get("modules")
+    if craft and level is not None and eff is not None and None not in values and isinstance(mods, list):
+        m = next((m for m in mods if m.get("name") == "Craftron 3000" and m.get("unlocked") and m.get("active")), None)
+        craftron = (m.get("level") or 0) * (1 + (m.get("tier") or 0)) * (1 + eff / 100) if m else 0
+        out["craft"] = math.floor(level * (1 + sum(values) / 1e3) * (1 + craftron / 1e4)
+                                  * _pet(user, "Cat") * craft)
+
+    gather = _setup(dn, "gathering", "gather", _num(sk, "dungeon_gather_boost"))
+    drop = [_num(sk, "gathering_rare_base_drop"), _num(sk, "gathering_common_base_drop")]
+    droids, bonus = user.get("droids"), gathering_bonus(user)
+    if (gather and None not in drop and val("laser") is not None and val("probes") is not None
+            and isinstance(droids, list) and bonus is not None):
+        out["gather"] = ((val("laser") + val("probes")) * (1 + sum(drop) / 100) * len(droids)
+                         * _pet(user, "Dog") * gather * (1 + bonus / 100))
+
+    out["radiationProt"] = {a: (_num(dn, a, "radiation_prot") or 0) * 10 for a in ACTIVITIES}
+    out["weakness"] = _weakness(ship)
+    out["highest_cleared"] = _num(user, "statistics", "dungeonHighestLevel")
+    return out
+
+
+def last_window_stats(old: dict | None) -> tuple:
+    """The last solo stats read from the game window, and when."""
+    old = old or {}
+    if old.get("stats_source") == "api":
+        return old.get("window_stats"), old.get("window_stats_at")
+    return old.get("stats"), old.get("stats_at") or old.get("now")
+
+
+def merge_api_stats(data: dict, old: dict | None) -> bool:
+    """Use the API's computed stats when this read has none from the game window.
+
+    A stat the API could not give (and recent clears, which only the window has) comes from the last
+    window read. Returns False, changing nothing but dropping ``stats_api``, when stats are still missing.
+    """
+    api = data.pop("stats_api", None)
+    if data.get("stats") or not api:
+        return False
+    win, win_at = last_window_stats(old)
+    win = win or {}
+    stats = dict(api)
+    filled = [k for k in (*STAT_NAMES, "highest_cleared") if stats.get(k) is None and win.get(k) is not None]
+    for k in filled:
+        stats[k] = win[k]
+    if any(stats.get(k) is None for k in STAT_NAMES):
+        return False
+    if win.get("recent_clears") is not None:
+        stats.setdefault("recent_clears", win["recent_clears"])
+    data.update(stats=stats, stats_source="api", stats_filled=[k for k in filled if k in STAT_NAMES],
+                window_stats=win or None, window_stats_at=win_at,
+                stats_at=data.get("user_at") or data.get("now"))
+    return True

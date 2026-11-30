@@ -151,6 +151,11 @@ def solo_from_user(user: dict) -> dict:
     stats = pick("soloPlayerStats", "playerStats", "stats")
     if isinstance(stats, dict) and stats:
         out["stats"] = stats
+    else:
+        from .solo_stats import solo_stats_from_user
+        computed = solo_stats_from_user(user)
+        if computed:
+            out["stats_api"] = computed
     runs = pick("soloDailyRuns", "dailyRuns", "daily_runs")
     if isinstance(runs, (int, float)):
         out["daily_runs"] = runs

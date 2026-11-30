@@ -25,16 +25,24 @@ WINDOW_ONLY = ("stats", "powerups", "setup", "relics", "daily_runs", "logs")
 
 
 def keep_stats(data: dict, old: dict | None):
-    """A read without solo stats keeps the last ones seen, with when they were read.
+    """A read without solo stats from the game window uses the ones worked out from the API,
+    or else keeps the last ones seen, with when they were read.
 
     An API read has no solo logs and may not have today's run count: those come from the last
     window read, the run count only if it was read today (runs reset at midnight UTC).
     """
+    from .solo_stats import merge_api_stats
     if data.get("stats"):
+        data.pop("stats_api", None)
+        data["stats_source"] = "window"
         data["stats_at"] = data.get("window_at") or data.get("now") or time.time()
-    elif old and old.get("stats"):
+    elif not merge_api_stats(data, old) and old and old.get("stats"):
         data.update({k: old.get(k) for k in STAT_KEYS if data.get(k) is None or k == "stats"})
+        data.update({k: old[k] for k in ("stats_source", "stats_filled", "window_stats", "window_stats_at")
+                     if old.get(k) is not None})
         data["stats_at"] = old.get("stats_at") or old.get("now")
+    if old and data.get("stats_source") == "api":
+        data.update({k: old[k] for k in STAT_KEYS if data.get(k) is None and old.get(k) is not None})
     if old and not data.get("logs") and old.get("logs"):
         data["logs"] = old["logs"]
     if old and data.get("daily_runs") is None and old.get("daily_runs") is not None:

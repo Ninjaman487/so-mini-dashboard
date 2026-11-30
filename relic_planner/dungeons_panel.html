@@ -110,7 +110,7 @@ function stamp() {
       : new Date(t * 1000).toLocaleString([], {weekday:"short", hour:"numeric", minute:"2-digit"}); };
   const u = when(V.read_at), st = when(V.stats_at);
   const src = V.source === "api" ? " from the game API" : V.source === "window" ? " from the game window" : "";
-  $("dgread").textContent = (u ? "Updated " + u + src : "") + (st ? ` · Stats from ${st}` : "") + (V.updating ? " · updating…" : "");
+  $("dgread").textContent = (u ? "Updated " + u + src : "") + (st ? ` · Stats from ${st}` : "") + (V.stats_note ? ` · ${V.stats_note}` : "") + (V.updating ? " · updating…" : "");
 }
 async function load(refresh) {
   if (busy) { again = true; return; } busy = true; again = false;
