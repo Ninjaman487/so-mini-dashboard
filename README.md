@@ -38,14 +38,14 @@ and replace the old one. Your saved history is kept.
 The dashboard works the same whether you play in the Steam app or in a browser:
 
 - **Game window (Steam app):** read live every few seconds from the app's own window. Sends no requests to the game server.
-- **Game API (any client):** with your personal key, the official read-only API every 30 minutes: your
+- **Game API (app or browser):** with your personal key, the official read-only Steam API every 30 minutes: your
   account (resources, lab queue, skills, pets), solo dungeon entrances, market prices and the minigame rankings.
   When the game window can't be read (browser play, or the app is closed), every tab uses this instead.
   Solo dungeon logs, replays and the squadron list are not in the API, so those still come from the game window
   (or the shared list); the Dungeons tab keeps your last solo stats between reads.
 
 To add your key: in the game open **Profile > API Key > Generate**, then in the dashboard press **Data sources**, paste it and
-press **Save key**. Leave Realm on "Find it for me": Steam and Web are separate accounts and the dashboard tries both once.
+press **Save key**. It reads the Steam game's API (steamapi.stellarodyssey.app), so use the key from your Steam account.
 The key is kept encrypted for your Windows account in `%LOCALAPPDATA%\SOMiniDashboard`, never in this folder, and is sent
 only to the game's API. Each kind of data may be read 50 times a day (UTC); the dashboard uses at most 48, reuses answers
 that have not changed (those are free), never retries after the limit, and stops if the game suspends the key.

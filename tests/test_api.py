@@ -36,7 +36,7 @@ class FakeServer:
         raise urllib.error.HTTPError(req.full_url, code, "x", hdrs, io.BytesIO(raw))
 
 
-STEAM, WEB = "https://steamapi.stellarodyssey.app", "https://api.stellarodyssey.app"
+STEAM = "https://steamapi.stellarodyssey.app"
 MARKET = {"orders": [{"currency": "gold", "prices": [{"hour": 100, "buy": 1, "sell": 2}]}]}
 
 
@@ -52,33 +52,29 @@ def ok(body, **h):
     return lambda headers: (200, body, h)
 
 
-def test_finds_the_realm_the_key_belongs_to_and_remembers_it(tmp_path, monkeypatch):
-    routes = {(STEAM, "/public/market"): lambda h: (403, {"msg": "Invalid API Key"}, {}),
-              (WEB, "/public/market"): ok(MARKET, ETag='"m1"'),
-              (WEB, "/public/user"): ok({"data": {"username": "me"}})}
+def test_uses_the_steam_api_and_remembers_answers_across_restarts(tmp_path, monkeypatch):
+    routes = {(STEAM, "/public/market"): ok(MARKET, ETag='"m1"'),
+              (STEAM, "/public/user"): ok({"data": {"username": "me"}})}
     g, srv = make(tmp_path, routes, monkeypatch=monkeypatch)
     g.set_key("k-123")
     g.step(1_000_000.0)
-    assert g.realm == "web" and g.key_problem is None
-    assert g.user()[1]["username"] == "me"
-    assert all(c[2]["sodyssey-api-key"] == "k-123" for c in srv.calls)
-    assert all(c[0] in (STEAM, WEB) for c in srv.calls)
-    # a restart keeps the realm, the answers and the schedule: nothing is due yet
+    assert g.key_problem is None and g.user()[1]["username"] == "me"
+    assert all(c[0] == STEAM and c[2]["sodyssey-api-key"] == "k-123" for c in srv.calls)
+    # a restart keeps the answers and the schedule: nothing is due yet
     g2, srv2 = make(tmp_path, routes, monkeypatch=monkeypatch)
-    assert g2.realm == "web" and g2.user()[1]["username"] == "me"
-    srv2.calls.clear()
+    assert g2.user()[1]["username"] == "me"
     g2.step(1_000_000.0 + 60)
     assert srv2.calls == []
 
 
-def test_a_key_neither_realm_accepts_stops_all_calls(tmp_path, monkeypatch):
+def test_a_rejected_key_stops_all_calls(tmp_path, monkeypatch):
     bad = lambda h: (403, {"msg": "Invalid API Key"}, {})
-    g, srv = make(tmp_path, {(STEAM, "/public/market"): bad, (WEB, "/public/market"): bad}, monkeypatch=monkeypatch)
+    g, srv = make(tmp_path, {(STEAM, "/public/user"): bad}, monkeypatch=monkeypatch)
     g.set_key("nope")
     g.step(1_000_000.0)
-    assert "not accepted" in g.state()["problem"] and len(srv.calls) == 2
+    assert "not accepted" in g.state()["problem"] and len(srv.calls) == 1
     g.step(1_000_000.0 + 3600)
-    assert len(srv.calls) == 2
+    assert len(srv.calls) == 1
 
 
 def test_304_is_free_and_sends_the_etag(tmp_path, monkeypatch):
@@ -88,7 +84,7 @@ def test_304_is_free_and_sends_the_etag(tmp_path, monkeypatch):
         seen.append(h.get("if-none-match"))
         return (200, MARKET, {"ETag": '"m1"', "Cache-Control": "max-age=120"}) if len(seen) == 1 else (304, {}, {})
     g, srv = make(tmp_path, {(STEAM, "/public/market"): market}, monkeypatch=monkeypatch)
-    g.set_key("k", "steam")
+    g.set_key("k")
     g.step(1_000_000.0)
     used = g.quota["used"]["/public/market"]
     g.step(1_000_000.0 + 3601)
@@ -100,7 +96,7 @@ def test_429_is_never_retried_before_the_reset(tmp_path, monkeypatch):
     n = []
     g, srv = make(tmp_path, {(STEAM, "/public/user"): lambda h: (n.append(1), (429, {}, {}))[1]},
                   monkeypatch=monkeypatch)
-    g.set_key("k", "steam")
+    g.set_key("k")
     for t in range(0, 9 * 3600, 600):
         g.step(1_000_000.0 + t)
     assert len(n) == 1
@@ -110,7 +106,7 @@ def test_suspension_stops_every_route(tmp_path, monkeypatch):
     until = 1_000_000.0 + 6 * 3600
     g, srv = make(tmp_path, {(STEAM, "/public/user"): lambda h: (403, {"bannedUntil": until}, {"Retry-After": "21600"})},
                   monkeypatch=monkeypatch)
-    g.set_key("k", "steam")
+    g.set_key("k")
     g.step(1_000_000.0)
     n = len(srv.calls)
     assert g.state()["blocked_until"] == until and g.key_problem is None
@@ -121,7 +117,7 @@ def test_suspension_stops_every_route(tmp_path, monkeypatch):
 def test_budget_keeps_a_reserve_and_trusts_the_server_count(tmp_path, monkeypatch):
     g, srv = make(tmp_path, {(STEAM, "/public/user"): ok({"data": {}}, **{"X-Daily-Remaining": "3"})},
                   monkeypatch=monkeypatch)
-    g.set_key("k", "steam")
+    g.set_key("k")
     g.step(1_000_000.0)
     assert g.state()["usage"]["/public/user"] == {"used": 47, "left": 1}
     g.step(1_000_000.0 + 1801)
@@ -151,7 +147,7 @@ def test_minigame_rankings_and_board():
 
 def test_key_never_written_in_plain_text_to_the_cache(tmp_path, monkeypatch):
     g, srv = make(tmp_path, {(STEAM, "/public/market"): ok(MARKET)}, monkeypatch=monkeypatch)
-    g.set_key("super-secret-key", "steam")
+    g.set_key("super-secret-key")
     g.step(1_000_000.0)
     for f in tmp_path.rglob("*.json"):
         assert "super-secret-key" not in f.read_text()
