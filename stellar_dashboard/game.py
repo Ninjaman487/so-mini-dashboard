@@ -217,8 +217,8 @@ class GameReader(threading.Thread):
                 with self.lock:
                     self.data = state
                 if state.get("ok") and self.market_enabled:
-                    self._market_step(t0)
-                self._board_step(t0)
+                    self._market_step(self.session if state.get("source") == "window" else None, t0)
+                self._board_step(self.session if state.get("source") == "window" else None, t0)
                 if state.get("ok") and self.saved:
                     self.saved.maybe_record_skills(state.get("timers") or {})
                     total, by = self.worth(state)
@@ -230,7 +230,7 @@ class GameReader(threading.Thread):
             wait = self.interval * (3 if self.slow else 1)
             self.stop.wait(max(0.5, wait - (time.time() - t0)))
 
-    def _market_step(self, now):
+    def _market_step(self, s, now):
         _, body = self.api.get("/public/market") if self.api else (None, None)
         api = market_rows(body) if body else {}
         for name in self.market_list:
@@ -245,7 +245,7 @@ class GameReader(threading.Thread):
             if self.saved:
                 self.saved.record_price(name, r)
 
-    def _board_step(self, now):
+    def _board_step(self, s, now):
         keys = {}
         if self.api:
             self.api.want("/public/rankings", 86400)

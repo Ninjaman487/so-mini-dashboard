@@ -164,6 +164,16 @@ def solo_from_user(user: dict) -> dict:
     return out
 
 
+def steps_from_rooms(rooms) -> list:
+    """The game's room list for an API entrance. The pre-boss room, where an equipped Power-Up
+    triggers, is added before the boss when the API leaves it out."""
+    rooms = sorted((r for r in rooms or [] if isinstance(r, dict) and r.get("type")), key=lambda r: r.get("order") or 0)
+    types = [r["type"] for r in rooms]
+    if "boss" in types and "prefight" not in types:
+        types.insert(types.index("boss"), "prefight")
+    return [{"step": i, "type": t} for i, t in enumerate(types)]
+
+
 def entrance_id(d: dict) -> str:
     s = d.get("system") or {}
     return "api:{}:{}:{}".format(s.get("name"), s.get("coordinate_x"), d.get("spawnAt"))
@@ -193,10 +203,9 @@ def read_api(api, known: list | None = None, mats: list | None = None) -> dict:
         s = d.get("system") or {}
         match = ids.get((s.get("name"), d.get("spawnAt"))) or {}
         d["_id"] = match.get("_id") or entrance_id(d)
-        rooms = sorted((r for r in d.pop("rooms", None) or [] if isinstance(r, dict) and r.get("type")),
-                       key=lambda r: r.get("order") or 0)
+        rooms = d.pop("rooms", None)
         if not d.get("steps"):
-            d["steps"] = match.get("steps") or [{"step": r.get("order", i), "type": r["type"]} for i, r in enumerate(rooms)]
+            d["steps"] = steps_from_rooms(rooms) if rooms else (match.get("steps") or [])
         d["already_ran"] = bool(d.pop("alreadyRan", False))
         sx, sy = s.get("coordinate_x"), s.get("coordinate_y")
         if isinstance(sx, (int, float)) and isinstance(sy, (int, float)):
