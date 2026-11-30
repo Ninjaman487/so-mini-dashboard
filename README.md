@@ -33,10 +33,23 @@ and replace the old one. Your saved history is kept.
   a relic tracker and a replay player. Open **Dungeons > Solo** in the game first.
 - **Squad Bonuses**: what every squadron gives its members, by source.
 
-The dashboard sends no requests to the game server. Entrances and squadrons also come from a
-shared copy on this repository's `data` branch. With your game API key (**Market > Game API
-key**), market prices and entrances also come from the official API once an hour. The key is
-kept encrypted for your Windows account.
+## Data sources
+
+The dashboard works the same whether you play in the Steam app or in a browser:
+
+- **Game window (Steam app):** read live every few seconds from the app's own window. Sends no requests to the game server.
+- **Game API (any client):** with your personal key, the official read-only API every 30 minutes: your
+  account (resources, lab queue, skills, pets), solo dungeon entrances, market prices and the minigame rankings.
+  When the game window can't be read (browser play, or the app is closed), every tab uses this instead.
+  Solo dungeon logs, replays and the squadron list are not in the API, so those still come from the game window
+  (or the shared list); the Dungeons tab keeps your last solo stats between reads.
+
+To add your key: in the game open **Profile > API Key > Generate**, then in the dashboard press **Data sources**, paste it and
+press **Save key**. Leave Realm on "Find it for me": Steam and Web are separate accounts and the dashboard tries both once.
+The key is kept encrypted for your Windows account in `%LOCALAPPDATA%\SOMiniDashboard`, never in this folder, and is sent
+only to the game's API. Each kind of data may be read 50 times a day (UTC); the dashboard uses at most 48, reuses answers
+that have not changed (those are free), never retries after the limit, and stops if the game suspends the key.
+The **Data sources** panel shows the calls used today and what each source last answered.
 
 **Compact** gives a narrow layout. **Alerts** turns on desktop notifications.
 
@@ -44,7 +57,7 @@ kept encrypted for your Windows account.
 
 The page is served only to your own computer (`127.0.0.1:8766`). The only other connections
 are to GitHub (the release check, `--no-update-check`, and the shared list, `--no-shared-data`)
-and, with a key, the official game API. Nothing is uploaded. Saved history is in `%LOCALAPPDATA%\SOMiniDashboard`.
+and, with a key, the official game API. Nothing is uploaded. API answers are cached in the same folder. Saved history is in `%LOCALAPPDATA%\SOMiniDashboard`.
 
 ## Troubleshooting
 

@@ -111,10 +111,26 @@ body.compact header { gap:8px; margin-bottom:8px; }
     <span class="upd" id="conn"><span class="dot"></span><span>Connecting…</span></span>
     <span class="chip" id="patch" hidden></span>
     <span class="spacer"></span>
+    <button class="btn" id="srcbtn" aria-pressed="false" title="Where the numbers come from: the game window or the game API">Data sources</button>
     <button class="btn" id="compact" aria-pressed="false" title="Dense single-column layout for a side monitor">Compact: off</button>
     <button class="btn" id="notify" title="Desktop alerts when a lab queue finishes or a timer runs out">Alerts: off</button>
     <button class="btn" id="theme">Light</button>
   </header>
+
+  <div class="card" id="srccard" hidden>
+    <h2>Data sources</h2>
+    <p class="sub">The dashboard reads the Steam app's game window live when it can. With your API key it also reads the
+      official game API every 30 minutes, which works however you play (Steam app or browser) and fills in when the window can't be read.</p>
+    <div id="srcnow"></div>
+    <div class="tools" style="margin-top:8px">
+      <label class="inline">API key <input id="keyin" type="password" autocomplete="off" spellcheck="false" placeholder="Paste from your in-game Profile" style="width:22em"></label>
+      <label class="inline">Realm <select id="realmin"><option value="auto">Find it for me</option><option value="steam">Steam</option><option value="web">Web (browser)</option></select></label>
+      <button class="btn" id="keysave">Save key</button> <button class="btn" id="keydel">Remove key</button>
+    </div>
+    <p class="note">Get the key in the game: Profile, API Key, Generate. It is stored only on this computer, encrypted for your Windows account,
+      and sent only to the game's own API. Each kind of data may be read 50 times a day; the dashboard stays well under that and reuses answers that haven't changed.</p>
+    <div id="srcusage"></div>
+  </div>
 
   <div id="main">
     <div class="seg" role="tablist" id="tabs">
@@ -283,7 +299,8 @@ $("ressort").onchange = () => { localStorage.setItem("sd-ressort", $("ressort").
 let S = null;
 function gameHint() {
   const g = S.game;
-  if (!g.connected) return "Game not connected: " + (g.why || "start Stellar Odyssey.");
+  if (!g.connected) return "Game not connected: " + (g.why || "start Stellar Odyssey.") +
+    ((S.api || {}).set ? " Waiting for the first game API read." : " Playing in a browser? Add your API key under Data sources.");
   if (!g.ok) return "Connected, but the game has not loaded your account yet (sign in, or wait for the main screen).";
   return "No data.";
 }
@@ -460,7 +477,7 @@ function renderLab() {
 function renderMarket() {
   const m = S.market;
   if (!m.enabled) { $("marketsub").textContent = "Market prices are off (started with --no-market)."; $("markettable").innerHTML = ""; return; }
-  const A = S.api || {}, st = (A.status || {})["/public/market"];
+  const A = S.api || {}, st = A.problem || (A.status || {})["/public/market"];
   $("marketsub").textContent = A.set ? "Prices from the game API every hour, and from the game's Market page."
     : "Prices update when you look at a resource on the game's Market page.";
   $("apistate").textContent = A.set ? (st && st !== "ok" ? `API: ${st}` : "Key set.") : "";
@@ -481,12 +498,43 @@ function renderMarket() {
     {h:"Updated", f:r => esc(ago(m.rows[r.k].at)) + (m.rows[r.k].stale_error ? ' <span class="flag bad">stale</span>' : "")}], "game", false);
 }
 
-$("apikey").onclick = async () => {
-  const key = prompt("Paste your Stellar Odyssey API key. Leave it empty to remove it.");
-  if (key === null) return;
-  const r = await api("/api/key", {method:"POST", body:JSON.stringify({key})}).catch(e => ({ok:false, why:e.message}));
+$("apikey").onclick = () => showSources(true);
+
+// ---------- data sources
+function showSources(on) {
+  $("srccard").hidden = !on; $("srcbtn").setAttribute("aria-pressed", String(on));
+  if (on) { $("realmin").value = (S && S.api && S.api.choice) || "auto"; renderSources(); $("srccard").scrollIntoView({block:"nearest"}); }
+}
+$("srcbtn").onclick = () => showSources($("srccard").hidden);
+async function saveKey(key) {
+  const r = await api("/api/key", {method:"POST", body:JSON.stringify({key, realm:$("realmin").value})}).catch(e => ({ok:false, why:e.message}));
   if (!r.ok) alert(r.why || "Could not save the key.");
-};
+  $("keyin").value = "";
+  setTimeout(tick, 1500);
+}
+$("keysave").onclick = () => { const k = $("keyin").value.trim(); if (k) saveKey(k); };
+$("keydel").onclick = () => { if (confirm("Remove the saved API key from this computer?")) saveKey(""); };
+const ROUTES = {"/public/user": "Your account", "/public/solodungeons": "Solo dungeons", "/public/market": "Market",
+                "/public/colonies": "Colonies", "/public/rankings": "Rankings"};
+function renderSources() {
+  if (!S || $("srccard").hidden) return;
+  const g = S.game || {}, A = S.api || {};
+  const win = g.source === "window" ? `<b>live</b>, ${esc(ago(g.updated_at))}` : esc(g.window_why || g.why || "not reachable");
+  const lines = [`<div><span class="dot ${g.source === "window" ? "on" : "bad"}"></span> Game window (Steam app): ${win}</div>`];
+  let apiTxt = "no key";
+  if (A.set) apiTxt = A.problem ? `<span class="warnt">${esc(A.problem)}</span>`
+    : A.blocked_until ? `<span class="warnt">suspended by the game until ${esc(clock(A.blocked_until * 1000))}</span>`
+    : A.realm ? `${esc(A.realm_name)} realm` + (A.updated?.["/public/user"] ? `, account read ${esc(ago(A.updated["/public/user"]))}` : ", first read pending")
+    : "checking the key…";
+  lines.push(`<div><span class="dot ${A.set && A.realm && !A.problem ? "on" : A.set ? "warn" : "bad"}"></span> Game API: ${apiTxt}</div>`);
+  lines.push(`<div class="note">Showing: <b>${g.source === "window" ? "game window (live)" : g.source === "api" ? "game API" : "nothing yet"}</b></div>`);
+  $("srcnow").innerHTML = lines.join("");
+  const U = A.usage || {};
+  $("srcusage").innerHTML = A.set && A.realm ? `<table><tr><th>Data</th><th>Calls today</th><th>Left</th><th>Last answer</th><th></th></tr>` +
+    Object.keys(U).map(k => `<tr><td>${esc(ROUTES[k] || k)}</td><td>${U[k].used} / ${A.limit}</td><td>${U[k].left}</td>` +
+      `<td>${A.updated?.[k] ? esc(ago(A.updated[k])) : "–"}</td><td class="mut">${esc((A.status||{})[k] && A.status[k] !== "ok" ? A.status[k] : "")}</td></tr>`).join("") +
+    `</table><p class="note">Budgets reset at ${esc(clock(A.resets * 1000))} (midnight UTC).</p>` : "";
+}
 
 // ---------- skills and account
 const SKILLS = [["battle", "Battling"], ["gather", "Gathering"], ["craft", "Crafting"], ["explore", "Exploring"]];
@@ -574,10 +622,13 @@ function renderBoards() {
 
 function renderConn() {
   const g = S.game, c = $("conn");
-  const cls = g.connected && g.ok ? "on" : g.connected ? "warn" : "bad";
-  const txt = g.connected && g.ok ? `Game connected · ${ago(g.updated_at)}` : g.connected ? "Game open, waiting for account data" : "Game not connected";
+  const viaApi = g.ok && g.source === "api";
+  const cls = g.connected && g.ok ? "on" : viaApi ? "on" : g.connected ? "warn" : "bad";
+  const txt = g.connected && g.ok ? `Game connected · ${ago(g.updated_at)}`
+    : viaApi ? `Game API · ${ago(g.updated_at)}`
+    : g.connected ? "Game open, waiting for account data" : "Game not connected";
   c.innerHTML = `<span class="dot ${cls}"></span><span>${esc(txt)}</span>`;
-  c.title = g.why || "";
+  c.title = viaApi ? "From the official game API (every 30 minutes). Live data needs the Steam app's game window." : (g.why || "");
   const gi = g.gameinfo || {};
   $("patch").hidden = !gi.patch;
   $("patch").textContent = gi.patch ? `Game ${gi.patch}${gi.maintenance ? " · maintenance" : ""}` : "";
@@ -589,7 +640,7 @@ function renderConn() {
 
 async function tick() {
   try { S = await api("/api/state"); } catch { $("conn").innerHTML = `<span class="dot bad"></span><span>Dashboard server stopped</span>`; return; }
-  renderConn(); renderNeeds(); renderResources(); renderLab(); renderMarket(); renderSkills(); renderAccount();
+  renderConn(); renderSources(); renderNeeds(); renderResources(); renderLab(); renderMarket(); renderSkills(); renderAccount();
   if (tab === "progress") renderProgress();
   for (const f of hooks.tick) f(S);
 }
