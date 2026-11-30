@@ -79,3 +79,25 @@ def test_solo_from_user_reads_known_field_names():
     out = reader.solo_from_user({"dungeons": {"soloPlayerStats": {"hp": 3}, "soloDailyRuns": 1, "soloRelics": 7}})
     assert out == {"stats": {"hp": 3}, "daily_runs": 1, "relics": 7}
     assert reader.solo_from_user({"dungeons": {}}) == {}
+
+
+def test_dungeons_take_api_entrances_and_only_stats_from_the_window(monkeypatch, tmp_path):
+    from relic_planner import dashboard as D
+    import relic_planner.reader as R
+    d1 = {"alreadyRan": True, "spawnAt": 1, "closesAt": 9e9, "rooms": [{"type": "battle", "order": 0}],
+          "system": {"name": "A", "coordinate_x": 3, "coordinate_y": 4}}
+    api = FakeAPI({"/public/solodungeons": (500, {"dungeons": [d1]}), "/public/user": (400, {"data": USER})})
+    win = {"stats": {"hp": 9}, "daily_runs": 1, "logs": [{"_id": "l"}], "now": 600, "wallet": {"credits": 1},
+           "dungeons": [{"_id": "w1", "system": {"name": "A"}, "spawnAt": 1, "voyager_access": True, "already_ran": False}]}
+    monkeypatch.setattr(R, "read_game", lambda *a, **k: dict(win))
+
+    class Feed:
+        def fresh(self, age):
+            return None
+    a = D.DungeonsAddon()
+    a.reader = type("Rd", (), {"api": api, "capture": None})()
+    a.feed, a.saved, a.replays = Feed(), tmp_path / "last.json", type("Rp", (), {"add_raw": lambda self, x: 0})()
+    data = a._read()
+    e = data["dungeons"][0]
+    assert data["source"] == "api" and data["stats"] == {"hp": 9} and data["daily_runs"] == 1
+    assert data["wallet"]["credits"] == 100 and e["already_ran"] and e["voyager_access"] and e["dist_here"] == 50

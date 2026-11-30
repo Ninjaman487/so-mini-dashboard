@@ -144,6 +144,27 @@ def read_squads(port: int | None = None, user_data: str | None = None, shared: d
     return data
 
 
+def own_from_user(user: dict) -> dict | None:
+    """Your squadron from the game API's /user: its name and parked stations (building levels come from the
+    game window or the shared list)."""
+    sq = (user or {}).get("squadron")
+    if not isinstance(sq, dict) or not sq.get("name"):
+        return None
+    st = user.get("squadronSpaceStations")
+    return {"name": sq["name"], "buildings": [_lv(b) for b in sq.get("buildings") or [] if isinstance(b, dict)],
+            "stations": len(st) if isinstance(st, list) else None}
+
+
+def read_squads_api(user: dict | None, shared: dict | None = None) -> dict:
+    """The Squad Bonuses read without the game window: your squadron from the API, the rest from the shared list."""
+    data = {"ok": True, "own": own_from_user(user), "errors": [], "now": time.time()}
+    if shared:
+        data.update(from_shared(shared))
+    if not data.get("list") and not data.get("ranks"):
+        data["errors"].append("No squadron list yet: it is not in the game API and the shared list is not available.")
+    return data
+
+
 def to_shared(data: dict) -> list[dict]:
     """Per listed squadron only: name, member counts, parked stations and bonus building levels."""
     return [{"name": r["name"], "members": r["members"], "max_members": r["max_members"], "stations": r["stations"],
@@ -371,8 +392,18 @@ class SquadsAddon(Addon):
 
     def _read(self):
         r = self.reader
-        return read_squads(getattr(r, "port", None) or getattr(r, "port_arg", None), getattr(r, "user_data", None),
-                           shared=self.feed.fresh(SHARED_MAX_AGE), capture=getattr(r, "capture", None))
+        api = getattr(r, "api", None)
+        user = api.user()[1] if api else None
+        try:
+            data = read_squads(getattr(r, "port", None) or getattr(r, "port_arg", None), getattr(r, "user_data", None),
+                               shared=self.feed.fresh(SHARED_MAX_AGE), capture=getattr(r, "capture", None))
+        except Exception:  # noqa: BLE001 - the game window is optional when the API has your squadron
+            if not user:
+                raise
+            return read_squads_api(user, self.feed.fresh(SHARED_MAX_AGE))
+        if not data.get("own") and user:
+            data["own"] = own_from_user(user)
+        return data
 
     def _update(self):
         try:

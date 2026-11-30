@@ -21,6 +21,7 @@ def _json(obj, code=200):
 
 
 STAT_KEYS = ("stats", "powerups", "setup", "relics")
+WINDOW_ONLY = ("stats", "powerups", "setup", "relics", "daily_runs", "logs")
 
 
 def keep_stats(data: dict, old: dict | None):
@@ -30,7 +31,7 @@ def keep_stats(data: dict, old: dict | None):
     window read, the run count only if it was read today (runs reset at midnight UTC).
     """
     if data.get("stats"):
-        data["stats_at"] = data.get("now") or time.time()
+        data["stats_at"] = data.get("window_at") or data.get("now") or time.time()
     elif old and old.get("stats"):
         data.update({k: old.get(k) for k in STAT_KEYS if data.get(k) is None or k == "stats"})
         data["stats_at"] = old.get("stats_at") or old.get("now")
@@ -91,7 +92,7 @@ class DungeonsAddon(Addon):
                 print(f"Dungeons: skipped {f.name} ({exc})")
 
     def _voyager(self, data: dict, live: bool):
-        """Remember Voyager access from live reads; apply it to reads from the shared list."""
+        """Remember Voyager access seen in game-window reads; apply it to reads without it."""
         f = Path(self.saved).with_name("voyager_access.json")
         try:
             known = json.loads(f.read_text(encoding="utf-8"))
@@ -100,7 +101,7 @@ class DungeonsAddon(Addon):
         now = data.get("now") or time.time()
         known = {k: v for k, v in known.items() if isinstance(v, (int, float)) and v > now}
         for d in data.get("dungeons") or []:
-            if live and d.get("voyager_access") and d.get("_id"):
+            if d.get("voyager_access") and d.get("_id"):
                 known[d["_id"]] = d.get("closesAt") or now + 86400
             elif not live and d.get("_id") in known:
                 d["voyager_access"] = True
@@ -117,19 +118,31 @@ class DungeonsAddon(Addon):
         cap = getattr(r, "capture", None)
         doc = self.feed.fresh(SHARED_MAX_AGE)
         api = getattr(r, "api", None)
-        try:
-            data = read_game(getattr(r, "port", None) or getattr(r, "port_arg", None), getattr(r, "user_data", None),
-                             capture=cap, shared=doc["dungeons"] if doc else None,
-                             shared_at=doc["generated_at"] if doc else None, api=api)
-            data["source"] = "window"
-        except Exception as exc:  # noqa: BLE001 - the window is optional when the API has data
-            if not (api and (api.get("/public/solodungeons")[0] or api.user()[0])):
-                raise
+        window = lambda: read_game(getattr(r, "port", None) or getattr(r, "port_arg", None), getattr(r, "user_data", None),
+                                   capture=cap, shared=doc["dungeons"] if doc else None,
+                                   shared_at=doc["generated_at"] if doc else None, api=api)
+        if api and (api.get("/public/solodungeons")[0] or api.user()[0]):
+            # The API gives entrances, ran flags, location, stations and wallet; the game window only
+            # what the API lacks: solo stats, Dungeon Setup, runs today, relics held and logs.
             from .reader import read_api
             from .upgrades import RADIATION_COSTS
             mats = sorted({x for c in RADIATION_COSTS.values() for x in c} - {"credits", "cosmic_dust"})
             data = read_api(api, known=(self.data or {}).get("dungeons") or (doc or {}).get("dungeons"), mats=mats)
-            data["window_why"] = str(exc)
+            try:
+                w = window()
+                for k in WINDOW_ONLY:
+                    if w.get(k) is not None:
+                        data[k] = w[k]
+                data["window_at"] = w.get("now")
+                key = lambda d: ((d.get("system") or {}).get("name"), d.get("spawnAt"))
+                voy = {key(d) for d in w.get("dungeons") or [] if d.get("voyager_access")}
+                for d in data["dungeons"]:
+                    d["voyager_access"] = d.get("voyager_access") or key(d) in voy
+            except Exception as exc:  # noqa: BLE001 - kept from the last window read
+                data["window_why"] = str(exc)
+        else:
+            data = window()
+            data["source"] = "window"
         data["shared_at"] = doc["generated_at"] if doc and not data.get("seen_at") and data.get("source") != "api" else None
         self._voyager(data, live=bool(data.get("seen_at")))
         self.replays.add_raw([{"replay": d} for d in seen_replays(cap)])
