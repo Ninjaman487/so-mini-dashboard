@@ -50,13 +50,15 @@ class FakeAPI:
 def test_read_api_gives_the_planner_distances_ran_flags_and_wallet():
     d1 = {"alreadyRan": True, "spawnAt": 1, "closesAt": 9e9, "reward_modifier": 1.2, "playerLocation": "[0,0,0]",
           "system": {"name": "A", "coordinate_x": 3, "coordinate_y": 4}}
+    d1["rooms"] = [{"type": "boss", "order": 2}, {"type": "battle", "order": 0}, {"type": "prefight", "order": 1}]
     d2 = {"alreadyRan": False, "spawnAt": 2, "closesAt": 9e9, "system": {"name": "Home", "coordinate_x": 0, "coordinate_y": 0}}
     api = FakeAPI({"/public/solodungeons": (500, {"dungeons": [d1, d2]}), "/public/user": (400, {"data": USER})})
     data = reader.read_api(api, known=[{"_id": "real-id", "spawnAt": 2, "system": {"name": "Home"}}], mats=["ingots", "anomaly"])
     a, b = data["dungeons"]
     assert a["already_ran"] and a["dist_here"] == 50 and a["dist_station"] == 0 and a["station_name"] == "St"
     assert not a["in_current_system"] and b["in_current_system"] and b["_id"] == "real-id"
-    assert a["_id"].startswith("api:") and "playerLocation" not in a
+    assert a["_id"].startswith("api:") and "playerLocation" not in a and "rooms" not in a
+    assert [x["type"] for x in a["steps"]] == ["battle", "prefight", "boss"]
     assert data["wallet"] == {"credits": 100, "ingots": 3, "anomaly": 0} and data["source"] == "api"
 
 

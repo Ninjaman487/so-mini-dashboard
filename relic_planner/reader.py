@@ -188,10 +188,15 @@ def read_api(api, known: list | None = None, mats: list | None = None) -> dict:
     for k in known or []:
         s = k.get("system") or {}
         if k.get("_id"):
-            ids[(s.get("name"), k.get("spawnAt"))] = k["_id"]
+            ids[(s.get("name"), k.get("spawnAt"))] = k
     for d in rows:
         s = d.get("system") or {}
-        d["_id"] = ids.get((s.get("name"), d.get("spawnAt"))) or entrance_id(d)
+        match = ids.get((s.get("name"), d.get("spawnAt"))) or {}
+        d["_id"] = match.get("_id") or entrance_id(d)
+        rooms = sorted((r for r in d.pop("rooms", None) or [] if isinstance(r, dict) and r.get("type")),
+                       key=lambda r: r.get("order") or 0)
+        if not d.get("steps"):
+            d["steps"] = match.get("steps") or [{"step": r.get("order", i), "type": r["type"]} for i, r in enumerate(rooms)]
         d["already_ran"] = bool(d.pop("alreadyRan", False))
         sx, sy = s.get("coordinate_x"), s.get("coordinate_y")
         if isinstance(sx, (int, float)) and isinstance(sy, (int, float)):
