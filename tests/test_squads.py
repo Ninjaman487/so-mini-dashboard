@@ -96,3 +96,12 @@ def test_shared_copy_has_no_player_data_and_same_totals():
     assert "alice" not in text and "bob" not in text and "S1" not in text
     assert {r["name"]: r["total"] for r in build(from_shared(shared))["squads"]} == \
            {r["name"]: r["total"] for r in build(data)["squads"]}
+
+
+def test_own_squadron_from_the_game_api():
+    from squads.squads import own_from_user, read_squads_api
+    user = {"squadron": {"name": "Wolves"}, "squadronSpaceStations": [{"name": "a"}, {"name": "b"}]}
+    assert own_from_user(user) == {"name": "Wolves", "buildings": [], "stations": 2}
+    assert own_from_user({"squadron": []}) is None
+    d = read_squads_api(user)
+    assert d["own"]["name"] == "Wolves" and d["errors"]
