@@ -24,12 +24,21 @@ STAT_KEYS = ("stats", "powerups", "setup", "relics")
 
 
 def keep_stats(data: dict, old: dict | None):
-    """A read without solo stats keeps the last ones seen, with when they were read."""
+    """A read without solo stats keeps the last ones seen, with when they were read.
+
+    An API read has no solo logs and may not have today's run count: those come from the last
+    window read, the run count only if it was read today (runs reset at midnight UTC).
+    """
     if data.get("stats"):
         data["stats_at"] = data.get("now") or time.time()
     elif old and old.get("stats"):
-        data.update({k: old.get(k) for k in STAT_KEYS})
+        data.update({k: old.get(k) for k in STAT_KEYS if data.get(k) is None or k == "stats"})
         data["stats_at"] = old.get("stats_at") or old.get("now")
+    if old and not data.get("logs") and old.get("logs"):
+        data["logs"] = old["logs"]
+    if old and data.get("daily_runs") is None and old.get("daily_runs") is not None:
+        same_day = (old.get("now") or 0) // 86400 == (data.get("now") or time.time()) // 86400
+        data["daily_runs"] = old["daily_runs"] if same_day else 0
 
 
 class DungeonsAddon(Addon):
@@ -107,10 +116,21 @@ class DungeonsAddon(Addon):
         r = self.reader
         cap = getattr(r, "capture", None)
         doc = self.feed.fresh(SHARED_MAX_AGE)
-        data = read_game(getattr(r, "port", None) or getattr(r, "port_arg", None), getattr(r, "user_data", None),
-                         capture=cap, shared=doc["dungeons"] if doc else None,
-                         shared_at=doc["generated_at"] if doc else None, api=getattr(r, "api", None))
-        data["shared_at"] = doc["generated_at"] if doc and not data.get("seen_at") else None
+        api = getattr(r, "api", None)
+        try:
+            data = read_game(getattr(r, "port", None) or getattr(r, "port_arg", None), getattr(r, "user_data", None),
+                             capture=cap, shared=doc["dungeons"] if doc else None,
+                             shared_at=doc["generated_at"] if doc else None, api=api)
+            data["source"] = "window"
+        except Exception as exc:  # noqa: BLE001 - the window is optional when the API has data
+            if not (api and (api.get("/public/solodungeons")[0] or api.user()[0])):
+                raise
+            from .reader import read_api
+            from .upgrades import RADIATION_COSTS
+            mats = sorted({x for c in RADIATION_COSTS.values() for x in c} - {"credits", "cosmic_dust"})
+            data = read_api(api, known=(self.data or {}).get("dungeons") or (doc or {}).get("dungeons"), mats=mats)
+            data["window_why"] = str(exc)
+        data["shared_at"] = doc["generated_at"] if doc and not data.get("seen_at") and data.get("source") != "api" else None
         self._voyager(data, live=bool(data.get("seen_at")))
         self.replays.add_raw([{"replay": d} for d in seen_replays(cap)])
         return data
@@ -141,7 +161,8 @@ class DungeonsAddon(Addon):
                  and self.feed.newer_than(self.data.get("shared_at") or 0, SHARED_MAX_AGE, now))
         newer = newer or bool(cap and cap.newest(("/api/dungeons/",)) > max(self.at, self.tried))
         api = getattr(self.reader, "api", None)
-        newer = newer or bool(api and (api.get("/public/solodungeons")[0] or 0) > max(self.at, self.tried))
+        newer = newer or bool(api and max(api.get("/public/solodungeons")[0] or 0, api.user()[0] or 0)
+                              > max(self.at, self.tried))
         if not self.busy and (force or newer or (now - self.at > CACHE_SECONDS and now - self.tried > RETRY_SECONDS)):
             self.busy, self.tried = True, now
             threading.Thread(target=self._update, args=(bool(force),), daemon=True, name="dungeons-read").start()

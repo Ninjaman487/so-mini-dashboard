@@ -6,9 +6,10 @@ import time
 from collections import deque
 
 from . import cdp as cdplib
-from .api import GameAPI, market_rows
+from .api import RANKINGS_EVERY, GameAPI, market_rows, minigame_rankings, ranking_board
 from .capture import API_BASE, Capture
 from .history import History
+from .sources import lab_rows_from_api, pick, state_from_user
 
 CURRENCIES = ["ammonia", "argon", "carbon", "cobalt", "copper", "dark_matter", "diamond", "emerald", "gold",
               "helium", "hydrogen", "methane", "nitrogen", "platinum", "ruby", "sapphire", "silicon", "silver",
@@ -144,6 +145,7 @@ class GameReader(threading.Thread):
         self.leaderboards: dict = {}
         self.capture = Capture(port, user_data)
         self.api = GameAPI(data_dir) if data_dir else None
+        self._api_cache = (None, None)
         self.stop = threading.Event()
 
     # -- connection
@@ -168,6 +170,34 @@ class GameReader(threading.Thread):
             self.market_list = clean or list(MARKET_DEFAULT)
 
     # -- loop
+    def _window_state(self, t0: float) -> dict:
+        """One live read of the Steam app's game window, or why it could not be read."""
+        try:
+            s = self._session()
+            state = s.evaluate(STATE_EXPR, timeout=3.0)
+            if not isinstance(state, dict):
+                raise cdplib.CDPError("unexpected reply from the game window")
+            state.update(connected=True, port=self.port, target_title=self.target.get("title"), updated_at=t0)
+            if state.get("ok"):
+                state["lab_rows"] = lab_rows(state.get("lab") or {}, float(state.get("now") or t0 * 1000))
+            return state
+        except Exception as exc:
+            if self.session is not None and self.session.closed:
+                self.session = None
+            return {"connected": False, "why": str(exc)}
+
+    def _api_state(self, now: float) -> dict | None:
+        if not self.api:
+            return None
+        at, user = self.api.user()
+        if not user:
+            return None
+        if self._api_cache[0] != at:
+            self._api_cache = (at, state_from_user(user, at, now))
+        out = dict(self._api_cache[1])
+        out["lab_rows"] = lab_rows_from_api(user, now * 1000)
+        return out
+
     def run(self):
         self.capture.start()
         if self.api:
@@ -176,41 +206,31 @@ class GameReader(threading.Thread):
         while not self.stop.is_set():
             t0 = time.time()
             try:
-                s = self._session()
-                state = s.evaluate(STATE_EXPR, timeout=3.0)
-                if not isinstance(state, dict):
-                    raise cdplib.CDPError("unexpected reply from the game window")
-                state["connected"] = True
-                state["port"] = self.port
-                state["target_title"] = self.target.get("title")
-                state["updated_at"] = t0
+                state = pick(self._window_state(t0), self._api_state(t0))
                 if state.get("ok"):
-                    state["lab_rows"] = lab_rows(state.get("lab") or {}, float(state.get("now") or t0 * 1000))
-                    if t0 - last_hist >= 60:
-                        self.history.append((t0, dict(state.get("currency") or {}),
+                    stamp = state.get("updated_at") or t0
+                    live = state.get("source") == "window"
+                    if (live and t0 - last_hist >= 60) or (not live and stamp > last_hist):
+                        self.history.append((stamp, dict(state.get("currency") or {}),
                                              {m["name"]: m["quantity"] for m in state.get("materials") or []}))
-                        last_hist = t0
+                        last_hist = stamp
                 with self.lock:
                     self.data = state
                 if state.get("ok") and self.market_enabled:
-                    self._market_step(s, t0)
-                if state.get("ok"):
-                    self._board_step(s, t0)
-                    if self.saved:
-                        self.saved.maybe_record_skills(state.get("timers") or {})
-                        total, by = self.worth(state)
-                        if self.market_has_prices():
-                            self.saved.maybe_record_worth(total, by)
-            except Exception as exc:
+                    self._market_step(t0)
+                self._board_step(t0)
+                if state.get("ok") and self.saved:
+                    self.saved.maybe_record_skills(state.get("timers") or {})
+                    total, by = self.worth(state)
+                    if self.market_has_prices():
+                        self.saved.maybe_record_worth(total, by)
+            except Exception as exc:  # noqa: BLE001 - shown on the page
                 with self.lock:
-                    keep = {k: v for k, v in self.data.items() if k not in ("connected", "why")}
-                    self.data = {**keep, "connected": False, "why": str(exc)}
-                if self.session is not None and self.session.closed:
-                    self.session = None
+                    self.data = dict(self.data, why=str(exc))
             wait = self.interval * (3 if self.slow else 1)
             self.stop.wait(max(0.5, wait - (time.time() - t0)))
 
-    def _market_step(self, s, now):
+    def _market_step(self, now):
         _, body = self.api.get("/public/market") if self.api else (None, None)
         api = market_rows(body) if body else {}
         for name in self.market_list:
@@ -225,12 +245,25 @@ class GameReader(threading.Thread):
             if self.saved:
                 self.saved.record_price(name, r)
 
-    def _board_step(self, s, now):
+    def _board_step(self, now):
+        keys = {}
+        if self.api:
+            self.api.want("/public/rankings", 86400)
+            keys = minigame_rankings(self.api.get("/public/rankings")[1])
+        me = (self.api.user()[1] or {}).get("username") if self.api else None
         for game in MINIGAMES:
             at, d = self.capture.get(f"/api/minigames/{game}/leaderboard")
-            if isinstance(d, dict) and at > (self.leaderboards.get(game) or {}).get("at", 0):
+            best = dict(board_row(d), at=at, source="window") if isinstance(d, dict) else None
+            if game in keys:
+                ep = f"/public/rankings/{keys[game]}"
+                self.api.want(ep, RANKINGS_EVERY)
+                api_at, body = self.api.get(ep)
+                b = ranking_board(body, me)
+                if b and (not best or (api_at or 0) > best["at"]):
+                    best = dict(b, at=api_at)
+            if best and best["at"] > (self.leaderboards.get(game) or {}).get("at", 0):
                 with self.lock:
-                    self.leaderboards[game] = dict(board_row(d), at=at)
+                    self.leaderboards[game] = best
 
     def bid(self, name: str):
         m = self.market.get(name) or {}
