@@ -32,12 +32,35 @@ def _pu(p, owned: dict) -> dict:
             "powerup_owned": owned.get(p.powerup)}
 
 
+def _ago(seconds: float) -> str:
+    if seconds < 60:
+        return "just now"
+    if seconds < 3600:
+        return f"{round(seconds / 60)} min ago"
+    if seconds < 2 * 86400:
+        return f"{round(seconds / 3600)} h ago"
+    return f"{round(seconds / 86400)} days ago"
+
+
+def stats_note(data: dict) -> str | None:
+    """Where the solo stats came from, when they were worked out from the game API."""
+    if data.get("stats_source") != "api":
+        return None
+    note = "Solo stats worked out from the game API"
+    filled, at = data.get("stats_filled") or [], data.get("window_stats_at")
+    if filled:
+        note += f"; {', '.join(filled)} from the game window"
+        if at:
+            note += ", " + _ago(max(0, (data.get("now") or time.time()) - at))
+    return note
+
+
 def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
           max_station: float | None = None, predictions: list[dict] | None = None,
           chosen: list[str] | None = None) -> dict:
     stats = data.get("stats")
     out = {"ok": bool(stats), "read_at": data.get("now") or time.time(), "stats_at": data.get("stats_at"),
-           "source": data.get("source"), "errors": data.get("errors") or []}
+           "source": data.get("source"), "stats_note": stats_note(data), "errors": data.get("errors") or []}
     if not stats:
         out["why"] = ("Your solo dungeon stats are not in the game API data. Open Dungeons > Solo once in the Steam app "
                       "with the dashboard running; they are kept after that." if data.get("source") == "api"
