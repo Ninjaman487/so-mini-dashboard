@@ -410,6 +410,20 @@ def minigame_rankings(body) -> dict:
     return out
 
 
+def keyed_rankings(body, titles: dict, scope: str | None = None) -> dict:
+    """{our name: ranking key} for the rankings whose title contains each word in ``titles`` ({our name: word})."""
+    out = {}
+    rows = body.get("rankings") if isinstance(body, dict) else None
+    for r in rows if isinstance(rows, list) else []:
+        if not isinstance(r, dict) or not r.get("key") or (scope and r.get("scope") != scope):
+            continue
+        text = f"{r.get('key')} {r.get('title')}".lower()
+        for name, word in titles.items():
+            if word.lower() in text and name not in out:
+                out[name] = str(r["key"])
+    return out
+
+
 def ranking_board(body, me: str | None) -> dict | None:
     """A /public/rankings/{key} answer in the Progress tab's leaderboard shape."""
     if not isinstance(body, dict) or not isinstance(body.get("results"), list):

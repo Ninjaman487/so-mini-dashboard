@@ -105,3 +105,38 @@ def test_own_squadron_from_the_game_api():
     assert own_from_user({"squadron": []}) is None
     d = read_squads_api(user)
     assert d["own"]["name"] == "Wolves" and d["errors"]
+
+
+class FakeAPI:
+    def __init__(self, bodies):
+        self.bodies, self.wanted = bodies, {}
+
+    def want(self, ep, every):
+        self.wanted[ep] = every
+
+    def get(self, ep):
+        return (1000.0, self.bodies[ep]) if ep in self.bodies else (None, None)
+
+
+def test_squad_bonuses_from_rankings_api():
+    api = FakeAPI({
+        "/public/rankings": {"rankings": [
+            {"key": "sq-amp", "title": "Squadron Amplifier", "scope": "squadron"},
+            {"key": "pl-amp", "title": "Amplifier", "scope": "user"},
+            {"key": "sq-trn", "title": "Squadron Trainer", "scope": "squadron"},
+            {"key": "sq-obs", "title": "Obsidian Dungeon", "scope": "squadron"}]},
+        "/public/rankings/sq-amp": {"results": [{"squadron": "Beta", "user": None, "value": {"magnitude1": 20}}]},
+        "/public/rankings/sq-trn": {"results": [{"squadron": "Beta", "value": {"magnitude1": 4}}, {"user": "solo"}]},
+        "/public/stations": {"stations": [{"squadron": "Beta", "name": "B1", "x": 1, "y": 2}, {"name": "unowned"}]},
+    })
+    routes = S.api_routes(api)
+    assert routes == {"squadronamplifier": "/public/rankings/sq-amp", "squadrontrainer": "/public/rankings/sq-trn"}
+    assert all(api.wanted[ep] == S.API_EVERY for ep in ["/public/rankings", "/public/stations", *routes.values()])
+    got = S.from_api(api, routes)
+    assert got["ranks"]["squadronamplifier"] == [{"squadron": "Beta", "user": None, "value": 20}]
+    assert len(got["ranks"]["squadrontrainer"]) == 1
+    assert [t["name"] for t in got["stations"]] == ["B1"]
+    data = S.read_squads_api(None, api_data=got)
+    assert data["source"] == "api" and not data["errors"]
+    beta = next(r for r in build(data)["squads"] if r["name"] == "Beta")
+    assert beta["levels"].get("amplifier") == 20 or beta["levels"].get("Amplifier") == 20

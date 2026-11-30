@@ -27,7 +27,7 @@ and replace the old one. Your saved history is kept.
 - **Overview**: what needs you now, running lab queues, skills and resource value.
 - **Resources**: every currency, resource and material, with change per hour and value.
 - **Lab**: every building's queue and finish time.
-- **Market**: prices, spread, depth and trend for each resource you look at in the game's Market.
+- **Market**: best buy and sell price, spread and trend for every resource, from the game API every hour.
 - **Progress**: net worth, income per hour, and the minigame leaderboards you open in the game.
 - **Dungeons**: the solo dungeon entrances that pay the most relics today, an upgrade what-if,
   a relic tracker and a replay player. Open **Dungeons > Solo** in the game first.
@@ -42,8 +42,7 @@ The dashboard works the same whether you play in the Steam app or in a browser:
   are, your stations and wallet), market prices, the minigame rankings and your squadron.
 - **Game window (Steam app only):** read from the app's own window, without requests to the game server, for
   what the API does not have: live (every few seconds) resources and timers, solo dungeon stats, Dungeon Setup,
-  runs today, relics held, dungeon logs and replays, market order depth, leaderboard wave and kill details, and
-  the squadron list (also available from the shared list). The last read is kept, so the Dungeons tab still
+  runs today, relics held, dungeon logs and replays, and leaderboard wave and kill details. The last read is kept, so the Dungeons tab still
   plans when you play in a browser.
 
 To add your key: in the game open **Profile > API Key > Generate**, then in the dashboard press **Data sources**, paste it and
