@@ -97,7 +97,7 @@ def make_handler(reader: GameReader, token: str, port: int, addons=(), updates=N
                 body = {}
             if path == "/api/key" and reader.api:
                 try:
-                    reader.api.set_key(str(body.get("key") or "")[:200], str(body.get("realm") or "auto"))
+                    reader.api.set_key(str(body.get("key") or "")[:200])
                     self._json({"ok": True})
                 except OSError as e:
                     self._json({"ok": False, "why": str(e)})

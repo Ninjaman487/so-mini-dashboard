@@ -120,11 +120,10 @@ body.compact header { gap:8px; margin-bottom:8px; }
   <div class="card" id="srccard" hidden>
     <h2>Data sources</h2>
     <p class="sub">The dashboard reads the Steam app's game window live when it can. With your API key it also reads the
-      official game API every 30 minutes, which works however you play (Steam app or browser) and fills in when the window can't be read.</p>
+      official Steam game API every 30 minutes, which works however you play your Steam account (app or browser) and fills in when the window can't be read.</p>
     <div id="srcnow"></div>
     <div class="tools" style="margin-top:8px">
       <label class="inline">API key <input id="keyin" type="password" autocomplete="off" spellcheck="false" placeholder="Paste from your in-game Profile" style="width:22em"></label>
-      <label class="inline">Realm <select id="realmin"><option value="auto">Find it for me</option><option value="steam">Steam</option><option value="web">Web (browser)</option></select></label>
       <button class="btn" id="keysave">Save key</button> <button class="btn" id="keydel">Remove key</button>
     </div>
     <p class="note">Get the key in the game: Profile, API Key, Generate. It is stored only on this computer, encrypted for your Windows account,
@@ -503,11 +502,11 @@ $("apikey").onclick = () => showSources(true);
 // ---------- data sources
 function showSources(on) {
   $("srccard").hidden = !on; $("srcbtn").setAttribute("aria-pressed", String(on));
-  if (on) { $("realmin").value = (S && S.api && S.api.choice) || "auto"; renderSources(); $("srccard").scrollIntoView({block:"nearest"}); }
+  if (on) { renderSources(); $("srccard").scrollIntoView({block:"nearest"}); }
 }
 $("srcbtn").onclick = () => showSources($("srccard").hidden);
 async function saveKey(key) {
-  const r = await api("/api/key", {method:"POST", body:JSON.stringify({key, realm:$("realmin").value})}).catch(e => ({ok:false, why:e.message}));
+  const r = await api("/api/key", {method:"POST", body:JSON.stringify({key})}).catch(e => ({ok:false, why:e.message}));
   if (!r.ok) alert(r.why || "Could not save the key.");
   $("keyin").value = "";
   setTimeout(tick, 1500);
@@ -524,13 +523,12 @@ function renderSources() {
   let apiTxt = "no key";
   if (A.set) apiTxt = A.problem ? `<span class="warnt">${esc(A.problem)}</span>`
     : A.blocked_until ? `<span class="warnt">suspended by the game until ${esc(clock(A.blocked_until * 1000))}</span>`
-    : A.realm ? `${esc(A.realm_name)} realm` + (A.updated?.["/public/user"] ? `, account read ${esc(ago(A.updated["/public/user"]))}` : ", first read pending")
-    : "checking the key…";
-  lines.push(`<div><span class="dot ${A.set && A.realm && !A.problem ? "on" : A.set ? "warn" : "bad"}"></span> Game API: ${apiTxt}</div>`);
+    : A.updated?.["/public/user"] ? `account read ${esc(ago(A.updated["/public/user"]))}` : "first read pending";
+  lines.push(`<div><span class="dot ${A.set && !A.problem ? "on" : A.set ? "warn" : "bad"}"></span> Game API: ${apiTxt}</div>`);
   lines.push(`<div class="note">Showing: <b>${g.source === "window" ? "game window (live)" : g.source === "api" ? "game API" : "nothing yet"}</b></div>`);
   $("srcnow").innerHTML = lines.join("");
   const U = A.usage || {};
-  $("srcusage").innerHTML = A.set && A.realm ? `<table><tr><th>Data</th><th>Calls today</th><th>Left</th><th>Last answer</th><th></th></tr>` +
+  $("srcusage").innerHTML = A.set ? `<table><tr><th>Data</th><th>Calls today</th><th>Left</th><th>Last answer</th><th></th></tr>` +
     Object.keys(U).map(k => `<tr><td>${esc(ROUTES[k] || k)}</td><td>${U[k].used} / ${A.limit}</td><td>${U[k].left}</td>` +
       `<td>${A.updated?.[k] ? esc(ago(A.updated[k])) : "–"}</td><td class="mut">${esc((A.status||{})[k] && A.status[k] !== "ok" ? A.status[k] : "")}</td></tr>`).join("") +
     `</table><p class="note">Budgets reset at ${esc(clock(A.resets * 1000))} (midnight UTC).</p>` : "";

@@ -1,6 +1,6 @@
 """The game's official public API, read with the player's own key.
 
-Docs: https://api.stellarodyssey.app/api/docs (Web realm) and steamapi.stellarodyssey.app (Steam realm).
+Steam realm only: https://steamapi.stellarodyssey.app (the Steam account, whether played in the app or a browser).
 Every route is a GET. Each route has its own budget of 50 calls per key per UTC day; a 304 is free.
 Calls over the budget are counted too, and over 100 of them in an hour suspend the key for 6 hours,
 so this client never retries a 429 and stops calling once a budget is spent.
@@ -20,9 +20,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-REALMS = {"steam": "https://steamapi.stellarodyssey.app/api",
-          "web": "https://api.stellarodyssey.app/api"}
-REALM_NAMES = {"steam": "Steam", "web": "Web"}
+BASE = "https://steamapi.stellarodyssey.app/api"
 KEY_HEADER = "sodyssey-api-key"
 DAILY = 50
 RESERVE = 2              # calls per route left unused, so a clock skew never tips a route over
@@ -120,8 +118,6 @@ class GameAPI(threading.Thread):
         self.lock = threading.Lock()
         self.key = self.keys.load() if enabled else None
         self.cfg = self._load_json(self.dir / "api_settings.json") or {}
-        self.realm = self.cfg.get("realm") if self.cfg.get("key_id") == self._key_id() else None
-        self.choice = self.cfg.get("choice") or "auto"            # auto | steam | web
         self.bodies: dict[str, tuple[float, object]] = {}
         self.etags: dict[str, str] = {}
         self.due: dict[str, float] = {}
@@ -146,12 +142,12 @@ class GameAPI(threading.Thread):
     def _key_id(self) -> str | None:
         return _fingerprint(self.key) if self.key else None
 
-    def _cache_dir(self) -> Path | None:
-        return self.dir / "api_cache" / self.realm if self.realm else None
+    def _cache_dir(self) -> Path:
+        return self.dir / "api_cache"
 
     def _load_cache(self):
         d = self._cache_dir()
-        if not d or self.cfg.get("key_id") != self._key_id():
+        if not self.key or self.cfg.get("key_id") != self._key_id():
             return
         q = self._load_json(d / "_quota.json")
         if isinstance(q, dict) and q.get("day") == self.clock() // 86400:
@@ -171,13 +167,11 @@ class GameAPI(threading.Thread):
                     self.due[c["route"]] = float(c["due"])
 
     def _save_cfg(self):
-        self.cfg = {"realm": self.realm, "choice": self.choice, "key_id": self._key_id()}
+        self.cfg = {"key_id": self._key_id()}
         self._write(self.dir / "api_settings.json", self.cfg)
 
     def _save_route(self, ep: str):
         d = self._cache_dir()
-        if not d:
-            return
         at, body = self.bodies.get(ep, (0, None))
         name = re.sub(r"[^a-z0-9]+", "_", ep.lower()).strip("_") + ".json"
         self._write(d / name, {"route": ep, "at": at, "etag": self.etags.get(ep), "due": self.due.get(ep),
@@ -185,7 +179,7 @@ class GameAPI(threading.Thread):
 
     def _save_quota(self):
         d = self._cache_dir()
-        if d:
+        if self.key:
             self._write(d / "_quota.json", dict(self.quota, blocked_until=self.blocked_until, due=self.due))
 
     @staticmethod
@@ -199,13 +193,11 @@ class GameAPI(threading.Thread):
             pass
 
     # -- public
-    def set_key(self, key: str | None, realm: str | None = None):
+    def set_key(self, key: str | None):
         key = (key or "").strip() or None
-        realm = realm if realm in ("auto", "steam", "web") else "auto"
         self.keys.save(key)
         with self.lock:
-            self.key, self.choice = key, realm
-            self.realm = None if realm == "auto" else realm
+            self.key = key
             self.bodies.clear()
             self.etags.clear()
             self.due, self.status, self.blocked_until, self.key_problem = {}, {}, 0.0, None
@@ -237,8 +229,7 @@ class GameAPI(threading.Thread):
             now = self.clock()
             groups = sorted({quota_group(e) for e in list(ENDPOINTS) + list(self.extra)})
             usage = {g: {"used": self.quota["used"].get(g, 0), "left": self._left(g, now)} for g in groups}
-            return {"set": bool(self.key), "realm": self.realm, "realm_name": REALM_NAMES.get(self.realm),
-                    "choice": self.choice, "problem": self.key_problem,
+            return {"set": bool(self.key), "problem": self.key_problem,
                     "blocked_until": self.blocked_until if self.blocked_until > now else None,
                     "status": dict(self.status), "usage": usage, "limit": DAILY,
                     "resets": _next_utc_midnight(now),
@@ -274,11 +265,11 @@ class GameAPI(threading.Thread):
     def _call(self, ep: str, now: float, every: float):
         """Returns "ok", "notmodified", "badkey", "network" or "error"."""
         with self.lock:
-            key, realm, etag = self.key, self.realm, self.etags.get(ep)
+            key, etag = self.key, self.etags.get(ep)
         group = quota_group(ep)
         self.quota["used"][group] = self.quota["used"].get(group, 0) + 1
         try:
-            with self._request(REALMS[realm], ep, key, etag) as r:
+            with self._request(BASE, ep, key, etag) as r:
                 raw = r.read(300_000_000)
                 if r.headers.get("Content-Encoding") == "gzip":
                     raw = gzip.decompress(raw)
@@ -323,11 +314,12 @@ class GameAPI(threading.Thread):
                 status = "Key suspended by the game until the time shown"
             elif e.code in (401, 403):
                 with self.lock:
-                    self.key_problem = msg or f"HTTP {e.code}"
+                    self.key_problem = ("Key not accepted by the Steam game API: " + (msg or f"HTTP {e.code}")
+                                        + ". Paste the key from your Steam account's Profile.")
                 return "badkey"
             elif e.code == 404:
                 self.due[ep] = now + 86400
-                status = "Not available on this realm"
+                status = "Not available"
             else:
                 self.due[ep] = now + min(every, 900)
                 status = msg or f"HTTP {e.code}"
@@ -349,49 +341,15 @@ class GameAPI(threading.Thread):
             self.quota["left"][group] = int(left)
             self.quota["used"][group] = max(self.quota["used"].get(group, 0), DAILY - int(left))
 
-    def _detect_realm(self, now: float) -> bool:
-        """Try the key on each realm with a route the dashboard needs anyway."""
-        problems = []
-        for realm in ("steam", "web"):
-            with self.lock:
-                self.realm = realm
-            self._roll_day(now)
-            res = self._call("/public/market", now, ENDPOINTS["/public/market"])
-            if res == "network":
-                with self.lock:
-                    self.realm = None
-                return False
-            if res != "badkey":
-                with self.lock:
-                    self._save_cfg()
-                return True
-            problems.append(f"{REALM_NAMES[realm]}: {self.key_problem}")
-            with self.lock:
-                self.key_problem = None
-                self.bodies.clear()
-                self.etags.clear()
-                self.quota = {"day": None, "used": {}, "left": {}}
-        with self.lock:
-            self.realm = None
-            self.key_problem = "The key was not accepted on the Steam or the Web realm (" + "; ".join(problems) + ")"
-        return False
-
     def step(self, now: float | None = None):
         """Make every call that is due. Returns how many calls went out."""
         now = now or self.clock()
         with self.lock:
-            key, realm, problem = self.key, self.realm, self.key_problem
+            key, problem = self.key, self.key_problem
             routes = dict(ENDPOINTS)
             routes.update(self.extra)
         if not key or problem or now < self.blocked_until:
             return 0
-        if not realm:
-            if self.choice in ("steam", "web"):
-                with self.lock:
-                    self.realm = self.choice
-                    self._save_cfg()
-            elif not self._detect_realm(now):
-                return 0
         self._roll_day(now)
         n = 0
         for ep, every in routes.items():
