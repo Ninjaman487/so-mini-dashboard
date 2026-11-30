@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 from . import cdp as cdplib
 
 API_BASE = "https://steamgame.stellarodyssey.app"
-KEEP = ("/api/market/listings/", "/api/minigames/", "/api/dungeons/solodungeons", "/api/dungeons/solodungeonlogs",
+KEEP = ("/api/minigames/", "/api/dungeons/solodungeons", "/api/dungeons/solodungeonlogs",
         "/api/dungeons/solodungeonreplay/", "/api/squadrons/all", "/api/rankings/player/",
         "/api/player/publicprofile/")
 MAX_ITEMS = 400

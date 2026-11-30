@@ -72,12 +72,6 @@ STATE_EXPR = r"""(()=>{
 MINIGAMES = ("stellar-defense", "stellar-doom", "stellar-highway")
 
 
-def market_row(d: dict) -> dict:
-    top = lambda a: [{"price": o.get("price"), "quantity": sum(float(x.get("quantity") or 0) for x in o.get("orders") or []),
-                      "orders": len(o.get("orders") or [])} for o in (a or [])[:5]]
-    return {"ok": True, "buy": top(d.get("buyOrders")), "sell": top(d.get("sellOrders"))}
-
-
 def board_row(d: dict) -> dict:
     def row(e):
         if not e:
@@ -231,13 +225,11 @@ class GameReader(threading.Thread):
             self.stop.wait(max(0.5, wait - (time.time() - t0)))
 
     def _market_step(self, s, now):
+        """Prices from the game API's hourly market snapshot (best buy and sell per resource)."""
         _, body = self.api.get("/public/market") if self.api else (None, None)
-        api = market_rows(body) if body else {}
+        rows = market_rows(body) if body else {}
         for name in self.market_list:
-            at, d = self.capture.get(f"/api/market/listings/{name}")
-            r = dict(market_row(d), at=at) if isinstance(d, dict) else None
-            if name in api and (not r or api[name]["at"] > r["at"]):
-                r = api[name]
+            r = rows.get(name)
             if not r or r["at"] <= (self.market.get(name) or {}).get("at", 0):
                 continue
             with self.lock:

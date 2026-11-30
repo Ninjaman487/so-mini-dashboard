@@ -16,9 +16,7 @@ def test_lab_rows_finish_time_and_idle():
     assert rows[1]["name"] == "Forge" and not rows[1]["queued"]
 
 
-def test_market_and_board_rows_from_seen_answers():
-    m = game.market_row({"buyOrders": [{"price": 5, "orders": [{"quantity": 2}, {"quantity": 3}]}], "sellOrders": []})
-    assert m["buy"] == [{"price": 5, "quantity": 5.0, "orders": 2}] and m["sell"] == []
+def test_board_rows_from_seen_answers():
     b = game.board_row({"results": [{"username": "a", "score": 9, "rank": 1, "metadata": {"wave": 4}}], "totalResults": 7})
     assert b["top"][0]["wave"] == 4 and b["mine"] is None and b["total"] == 7
 

@@ -155,14 +155,59 @@ def own_from_user(user: dict) -> dict | None:
             "stations": len(st) if isinstance(st, list) else None}
 
 
-def read_squads_api(user: dict | None, shared: dict | None = None) -> dict:
-    """The Squad Bonuses read without the game window: your squadron from the API, the rest from the shared list."""
-    data = {"ok": True, "own": own_from_user(user), "errors": [], "now": time.time()}
+def read_squads_api(user: dict | None, shared: dict | None = None, api_data: dict | None = None) -> dict:
+    """The Squad Bonuses read from the game API: building levels from the squadron rankings, parked stations,
+    and your squadron. Member counts come from the shared list when there is one."""
+    data = {"ok": True, "own": own_from_user(user), "errors": [], "now": time.time(), "source": "api"}
     if shared:
         data.update(from_shared(shared))
+    if api_data:
+        data.update(api_data)
+        if shared:      # the shared list's levels and stations are older than the API's
+            for q in data.get("list") or []:
+                q["buildings"] = []
+            data["profiles"] = {}
     if not data.get("list") and not data.get("ranks"):
         data["errors"].append("No squadron list yet: it is not in the game API and the shared list is not available.")
     return data
+
+
+# Squadron rankings that give each squadron's building (and squadron dungeon) levels.
+API_TITLES = {"squadronamplifier": "amplifier", "squadrontrainer": "trainer", "squadronbarracks": "barracks",
+              "squadronforge": "forge", "squadronheadquarters": "headquarters",
+              "battlingdungeons": "obsidian", "gatheringdungeons": "ivory", "craftingdungeons": "iron graveyard",
+              "exploringdungeons": "onyx"}
+API_EVERY = 24 * 3600
+
+
+def api_routes(api) -> dict:
+    """Ask the API client for the rankings and stations the tab needs, once a day. Returns {category: route}."""
+    from stellar_dashboard.api import keyed_rankings
+    api.want("/public/rankings", API_EVERY)
+    api.want("/public/stations", API_EVERY)
+    titles = {k: v for k, v in API_TITLES.items() if SQUAD_DUNGEONS or not k.endswith("dungeons")}
+    keys = keyed_rankings(api.get("/public/rankings")[1], titles, scope="squadron")
+    routes = {cat: f"/public/rankings/{key}" for cat, key in keys.items()}
+    for ep in routes.values():
+        api.want(ep, API_EVERY)
+    return routes
+
+
+def from_api(api, routes: dict) -> dict:
+    """Building levels from the squadron rankings and parked stations from /stations."""
+    ranks = {}
+    for cat, ep in routes.items():
+        body = api.get(ep)[1]
+        rows = body.get("results") if isinstance(body, dict) else None
+        ranks[cat] = [{"squadron": r.get("squadron"), "user": r.get("user"),
+                       "value": (r.get("value") or {}).get("magnitude1")}
+                      for r in rows or [] if isinstance(r, dict) and r.get("squadron")]
+    body = api.get("/public/stations")[1]
+    stations = [{"owner": t.get("squadron"), "name": t.get("name"), "system": None, "x": t.get("x"), "y": t.get("y"),
+                 "parked": True, "stats": {}}
+                for t in (body.get("stations") if isinstance(body, dict) else None) or []
+                if isinstance(t, dict) and t.get("squadron")]
+    return {"ranks": ranks, "stations": stations}
 
 
 def to_shared(data: dict) -> list[dict]:
@@ -394,6 +439,9 @@ class SquadsAddon(Addon):
         r = self.reader
         api = getattr(r, "api", None)
         user = api.user()[1] if api else None
+        routes = api_routes(api) if api and api.key else {}
+        if routes and all(api.get(ep)[0] for ep in routes.values()) and api.get("/public/stations")[0]:
+            return read_squads_api(user, self.feed.fresh(SHARED_MAX_AGE), from_api(api, routes))
         try:
             data = read_squads(getattr(r, "port", None) or getattr(r, "port_arg", None), getattr(r, "user_data", None),
                                shared=self.feed.fresh(SHARED_MAX_AGE), capture=getattr(r, "capture", None))
@@ -430,6 +478,11 @@ class SquadsAddon(Addon):
         cap = getattr(self.reader, "capture", None)
         newer = newer or bool(cap and cap.newest(("/api/squadrons/", "/api/rankings/player/squadron", "/api/player/publicprofile/"))
                               > max(self.at, self.tried))
+        api = getattr(self.reader, "api", None)
+        if api and api.key:
+            routes = api_routes(api)
+            got = [api.get(ep)[0] or 0 for ep in list(routes.values()) + ["/public/stations"]]
+            newer = newer or bool(routes and all(got) and min(got) > max(self.at, self.tried))
         due = force or newer or (now - self.at > CACHE_SECONDS and now - self.tried > 120)
         if due and not self.busy:
             self.busy, self.tried = True, now

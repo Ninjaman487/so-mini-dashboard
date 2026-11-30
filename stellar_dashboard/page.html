@@ -477,23 +477,20 @@ function renderMarket() {
   const m = S.market;
   if (!m.enabled) { $("marketsub").textContent = "Market prices are off (started with --no-market)."; $("markettable").innerHTML = ""; return; }
   const A = S.api || {}, st = A.problem || (A.status || {})["/public/market"];
-  $("marketsub").textContent = A.set ? "Prices from the game API every hour, and from the game's Market page."
-    : "Prices update when you look at a resource on the game's Market page.";
+  $("marketsub").textContent = A.set ? "Best buy and sell prices from the game API's hourly market snapshot."
+    : "Add your game API key under Data sources to see market prices.";
   $("apistate").textContent = A.set ? (st && st !== "ok" ? `API: ${st}` : "Key set.") : "";
   $("apikey").textContent = A.set ? "Change API key" : "Game API key";
   const rows = Object.keys(m.rows).map(k => ({k, g:groupOf(k), val:0, v:0}));
-  if (!rows.length) { $("markettable").innerHTML = `<div class="empty">${S.game.ok ? "No prices yet. Open the Market in the game." : esc(gameHint())}</div>`; return; }
+  if (!rows.length) { $("markettable").innerHTML = `<div class="empty">${A.set ? "No prices yet: waiting for the first game API read." : "No game API key yet."}</div>`; return; }
   const cell = (r, f) => { const x = m.rows[r.k]; return x && x.ok ? f(x) : ""; };
-  const T = S.trends || {}, held = S.game.currency || {};
-  const thin = (k, x) => isNum(held[k]) && isNum(x.buy?.[0]?.quantity) && held[k] > x.buy[0].quantity;
+  const T = S.trends || {};
   $("markettable").innerHTML = groupedTable(rows, [
     {h:"Best buy", f:r => m.rows[r.k].ok ? short(bestBid(r.k)) : `<span class="mut">n/a</span>`},
     {h:"Best sell", f:r => cell(r, () => short(bestAsk(r.k)))},
     {h:"Spread", f:r => cell(r, () => { const b = bestBid(r.k), a = bestAsk(r.k); return b != null && a != null ? short(a - b) + (b ? ` <span class="mut">(${Math.round((a-b)/b*100)}%)</span>` : "") : "–"; })},
     {h:"7-day trend", f:r => spark(T[r.k]?.series || [], 110, 22)},
     {h:"24 h", f:r => { const c = T[r.k]?.change_24h; return isNum(c) ? `<span class="${c > 0 ? "pos" : c < 0 ? "neg" : "mut"}">${c > 0 ? "+" : ""}${(c*100).toFixed(1)}%</span>` : ""; }},
-    {h:"Buy depth", f:r => cell(r, x => short(x.buy?.[0]?.quantity) + (thin(r.k, x) ? ' <span class="flag warn" title="You hold more than the top buy order takes; selling it all would walk down the price">thin</span>' : ""))},
-    {h:"Sell depth", f:r => cell(r, x => short(x.sell?.[0]?.quantity))},
     {h:"Updated", f:r => esc(ago(m.rows[r.k].at)) + (m.rows[r.k].stale_error ? ' <span class="flag bad">stale</span>' : "")}], "game", false);
 }
 
