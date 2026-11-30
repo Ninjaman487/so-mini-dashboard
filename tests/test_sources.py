@@ -81,6 +81,15 @@ def test_solo_from_user_reads_known_field_names():
     assert reader.solo_from_user({"dungeons": {}}) == {}
 
 
+def test_solo_setup_from_user_dungeons():
+    dn = {"battling": {"battle_boost": 3, "battle_tier": 47, "radiation_prot": 2, "obsidian_power": 10},
+          "gathering": {"gather_boost": 1, "gather_tier": 5, "radiation_prot": 0, "ivory_power": 4},
+          "powerups": {"lifeRestore": 2, "equipped": "lifeRestore"}}
+    out = reader.solo_from_user({"dungeons": dn})
+    assert out["setup"]["battling"]["battle_tier"] == 47 and out["powerups"]["lifeRestore"] == 2
+    assert "stats" not in out
+
+
 def test_dungeons_take_api_entrances_and_only_stats_from_the_window(monkeypatch, tmp_path):
     from relic_planner import dashboard as D
     import relic_planner.reader as R

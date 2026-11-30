@@ -45,12 +45,12 @@ The dashboard works the same whether you play in the Steam app or in a browser:
   runs today, relics held, dungeon logs and replays, and leaderboard wave and kill details. The last read is kept, so the Dungeons tab still
   plans when you play in a browser.
 
-To add your key: in the game open **Profile > API Key > Generate**, then in the dashboard press **Data sources**, paste it and
+To add your key: in the game open **Profile > API Key > Generate**, then in the dashboard press **API**, paste it and
 press **Save key**. It reads the Steam game's API (steamapi.stellarodyssey.app), so use the key from your Steam account.
 The key is kept encrypted for your Windows account in `%LOCALAPPDATA%\SOMiniDashboard`, never in this folder, and is sent
 only to the game's API. Each kind of data may be read 50 times a day (UTC); the dashboard uses at most 48, reuses answers
 that have not changed (those are free), never retries after the limit, and stops if the game suspends the key.
-The **Data sources** panel shows the calls used today and what each source last answered.
+The **API** panel shows the calls used today and what each source last answered.
 
 **Compact** gives a narrow layout. **Alerts** turns on desktop notifications.
 

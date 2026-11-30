@@ -111,14 +111,14 @@ body.compact header { gap:8px; margin-bottom:8px; }
     <span class="upd" id="conn"><span class="dot"></span><span>Connecting…</span></span>
     <span class="chip" id="patch" hidden></span>
     <span class="spacer"></span>
-    <button class="btn" id="srcbtn" aria-pressed="false" title="Where the numbers come from: the game window or the game API">Data sources</button>
+    <button class="btn" id="srcbtn" aria-pressed="false" title="Game API key and where the numbers come from">API</button>
     <button class="btn" id="compact" aria-pressed="false" title="Dense single-column layout for a side monitor">Compact: off</button>
     <button class="btn" id="notify" title="Desktop alerts when a lab queue finishes or a timer runs out">Alerts: off</button>
     <button class="btn" id="theme">Light</button>
   </header>
 
   <div class="card" id="srccard" hidden>
-    <h2>Data sources</h2>
+    <h2>API</h2>
     <p class="sub">The dashboard reads the Steam app's game window live when it can. With your API key it also reads the
       official Steam game API every 30 minutes, which works however you play your Steam account (app or browser) and fills in when the window can't be read.</p>
     <div id="srcnow"></div>
@@ -184,7 +184,7 @@ body.compact header { gap:8px; margin-bottom:8px; }
     <section data-view="market" hidden>
       <div class="card"><h2>Market prices</h2>
         <p class="sub" id="marketsub"></p>
-        <div class="tools"><button class="btn" id="apikey">Game API key</button> <span class="mut" id="apistate"></span></div>
+        <div class="tools"><span class="mut" id="apistate"></span></div>
         <div id="markettable"></div>
 </div>
     </section>
@@ -299,7 +299,7 @@ let S = null;
 function gameHint() {
   const g = S.game;
   if (!g.connected) return "Game not connected: " + (g.why || "start Stellar Odyssey.") +
-    ((S.api || {}).set ? " Waiting for the first game API read." : " Playing in a browser? Add your API key under Data sources.");
+    ((S.api || {}).set ? " Waiting for the first game API read." : " Playing in a browser? Add your API key under API.");
   if (!g.ok) return "Connected, but the game has not loaded your account yet (sign in, or wait for the main screen).";
   return "No data.";
 }
@@ -478,9 +478,8 @@ function renderMarket() {
   if (!m.enabled) { $("marketsub").textContent = "Market prices are off (started with --no-market)."; $("markettable").innerHTML = ""; return; }
   const A = S.api || {}, st = A.problem || (A.status || {})["/public/market"];
   $("marketsub").textContent = A.set ? "Best buy and sell prices from the game API's hourly market snapshot."
-    : "Add your game API key under Data sources to see market prices.";
+    : "Add your game API key under API to see market prices.";
   $("apistate").textContent = A.set ? (st && st !== "ok" ? `API: ${st}` : "Key set.") : "";
-  $("apikey").textContent = A.set ? "Change API key" : "Game API key";
   const rows = Object.keys(m.rows).map(k => ({k, g:groupOf(k), val:0, v:0}));
   if (!rows.length) { $("markettable").innerHTML = `<div class="empty">${A.set ? "No prices yet: waiting for the first game API read." : "No game API key yet."}</div>`; return; }
   const cell = (r, f) => { const x = m.rows[r.k]; return x && x.ok ? f(x) : ""; };
@@ -493,8 +492,6 @@ function renderMarket() {
     {h:"24 h", f:r => { const c = T[r.k]?.change_24h; return isNum(c) ? `<span class="${c > 0 ? "pos" : c < 0 ? "neg" : "mut"}">${c > 0 ? "+" : ""}${(c*100).toFixed(1)}%</span>` : ""; }},
     {h:"Updated", f:r => esc(ago(m.rows[r.k].at)) + (m.rows[r.k].stale_error ? ' <span class="flag bad">stale</span>' : "")}], "game", false);
 }
-
-$("apikey").onclick = () => showSources(true);
 
 // ---------- data sources
 function showSources(on) {
