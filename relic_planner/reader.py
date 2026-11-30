@@ -158,6 +158,8 @@ def solo_from_user(user: dict) -> dict:
     if isinstance(relics, (int, float)):
         out["relics"] = relics
     setup = pick("setup")
+    if not isinstance(setup, dict) and any(isinstance(dn.get(a), dict) for a in ("battling", "gathering", "crafting", "exploring")):
+        setup = dn      # /user ``dungeons`` is the Dungeon Setup itself: boost, tier, radiation and power per activity
     if isinstance(setup, dict):
         out["setup"] = setup
         out["powerups"] = setup.get("powerups") or {}
