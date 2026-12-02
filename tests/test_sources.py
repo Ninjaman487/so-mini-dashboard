@@ -110,3 +110,16 @@ def test_dungeons_take_api_entrances_and_only_stats_from_the_window(monkeypatch,
     e = data["dungeons"][0]
     assert data["source"] == "api" and data["stats"] == {"hp": 9} and data["daily_runs"] == 1
     assert data["wallet"]["credits"] == 100 and e["already_ran"] and e["voyager_access"] and e["dist_here"] == 50
+
+
+def test_api_lab_queue_items_without_building_get_numbered():
+    from stellar_dashboard.sources import lab_rows_from_api
+    user = {"laboratory": [{"building": "Foundry", "level": 30}],
+            "labqueue": [{"timer": 15, "total": 100, "done": 0, "started": 1_000_000}]}
+    rows = lab_rows_from_api(user, 1_000_000 + 60_000)
+    assert [r["name"] for r in rows] == ["Lab queue 1", "Foundry"] and rows[0]["queued"]
+
+
+def test_public_reader_does_not_read_the_game_window():
+    from stellar_dashboard.game import GameReader
+    assert GameReader.LIVE_WINDOW is False
