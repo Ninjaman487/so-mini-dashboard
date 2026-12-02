@@ -40,10 +40,11 @@ The dashboard works the same whether you play in the Steam app or in a browser:
 - **Game API (app or browser):** with your personal key, the official read-only Steam API every 30 minutes:
   your account (resources, lab queue, skills, pets), solo dungeon entrances (with which ones you ran, where you
   are, your stations and wallet), market prices, the minigame rankings and your squadron.
-- **Game window (Steam app only):** read from the app's own window, without requests to the game server, for
-  what the API does not have: live (every few seconds) resources and timers, solo dungeon stats, Dungeon Setup,
-  runs today, relics held, dungeon logs and replays, and leaderboard wave and kill details. The last read is kept, so the Dungeons tab still
-  plans when you play in a browser.
+- **Game window (Steam app only):** the Dungeons tab and the minigame leaderboards also read the app's own window,
+  without requests to the game server, for what the API does not have: solo dungeon runs today, relics held, recent
+  clears, dungeon logs and replays, and leaderboard wave and kill details. The last read is kept, so the Dungeons tab
+  still plans when you play in a browser. Your resources, lab and skills come only from the API, so they update every 30 minutes.
+  The API's lab queue does not say which building each queue belongs to, so the Lab tab lists them as Lab queue 1, 2, ...
 
 To add your key: in the game open **Profile > API Key > Generate**, then in the dashboard press **API**, paste it and
 press **Save key**. It reads the Steam game's API (steamapi.stellarodyssey.app), so use the key from your Steam account.

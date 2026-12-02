@@ -62,9 +62,9 @@ def lab_rows_from_api(user: dict, now_ms: float) -> list[dict]:
         q = by_building.get(ident) or by_building.get(str(name))
         seen.add(id(q))
         rows.append(_lab_row(ident, name, b.get("level"), q, now_ms))
-    for q in queue:
-        if id(q) not in seen:
-            rows.append(_lab_row(str(q.get("building")), str(q.get("building")), None, q, now_ms))
+    for i, q in enumerate((q for q in queue if id(q) not in seen), 1):
+        name = str(q["building"]) if q.get("building") else f"Lab queue {i}"   # the API's queue items name no building
+        rows.append(_lab_row(name, name, None, q, now_ms))
     rows.sort(key=lambda r: (not r["queued"], not r.get("built", True), r.get("remaining_s") or 0, r["name"]))
     return rows
 

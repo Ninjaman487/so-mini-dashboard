@@ -119,8 +119,8 @@ body.compact header { gap:8px; margin-bottom:8px; }
 
   <div class="card" id="srccard" hidden>
     <h2>API</h2>
-    <p class="sub">The dashboard reads the Steam app's game window live when it can. With your API key it also reads the
-      official Steam game API every 30 minutes, which works however you play your Steam account (app or browser) and fills in when the window can't be read.</p>
+    <p class="sub">With your API key the dashboard reads the official Steam game API every 30 minutes. It works however you
+      play your Steam account, in the app or a browser.</p>
     <div id="srcnow"></div>
     <div class="tools" style="margin-top:8px">
       <label class="inline">API key <input id="keyin" type="password" autocomplete="off" spellcheck="false" placeholder="Paste from your in-game Profile" style="width:22em"></label>
@@ -298,6 +298,7 @@ $("ressort").onchange = () => { localStorage.setItem("sd-ressort", $("ressort").
 let S = null;
 function gameHint() {
   const g = S.game;
+  if (!S.live_window && !g.ok) return g.why || "Add your game API key under API to see your account.";
   if (!g.connected) return "Game not connected: " + (g.why || "start Stellar Odyssey.") +
     ((S.api || {}).set ? " Waiting for the first game API read." : " Playing in a browser? Add your API key under API.");
   if (!g.ok) return "Connected, but the game has not loaded your account yet (sign in, or wait for the main screen).";
@@ -513,13 +514,13 @@ function renderSources() {
   if (!S || $("srccard").hidden) return;
   const g = S.game || {}, A = S.api || {};
   const win = g.source === "window" ? `<b>live</b>, ${esc(ago(g.updated_at))}` : esc(g.window_why || g.why || "not reachable");
-  const lines = [`<div><span class="dot ${g.source === "window" ? "on" : "bad"}"></span> Game window (Steam app): ${win}</div>`];
+  const lines = S.live_window ? [`<div><span class="dot ${g.source === "window" ? "on" : "bad"}"></span> Game window (Steam app): ${win}</div>`] : [];
   let apiTxt = "no key";
   if (A.set) apiTxt = A.problem ? `<span class="warnt">${esc(A.problem)}</span>`
     : A.blocked_until ? `<span class="warnt">suspended by the game until ${esc(clock(A.blocked_until * 1000))}</span>`
     : A.updated?.["/public/user"] ? `account read ${esc(ago(A.updated["/public/user"]))}` : "first read pending";
   lines.push(`<div><span class="dot ${A.set && !A.problem ? "on" : A.set ? "warn" : "bad"}"></span> Game API: ${apiTxt}</div>`);
-  lines.push(`<div class="note">Showing: <b>${g.source === "window" ? "game window (live)" : g.source === "api" ? "game API" : "nothing yet"}</b></div>`);
+  if (S.live_window) lines.push(`<div class="note">Showing: <b>${g.source === "window" ? "game window (live)" : g.source === "api" ? "game API" : "nothing yet"}</b></div>`);
   $("srcnow").innerHTML = lines.join("");
   const U = A.usage || {};
   $("srcusage").innerHTML = A.set ? `<table><tr><th>Data</th><th>Calls today</th><th>Left</th><th>Last answer</th><th></th></tr>` +
@@ -618,9 +619,10 @@ function renderConn() {
   const cls = g.connected && g.ok ? "on" : viaApi ? "on" : g.connected ? "warn" : "bad";
   const txt = g.connected && g.ok ? `Game connected · ${ago(g.updated_at)}`
     : viaApi ? `Game API · ${ago(g.updated_at)}`
+    : !S.live_window ? ((S.api || {}).set ? "Game API · waiting" : "No API key")
     : g.connected ? "Game open, waiting for account data" : "Game not connected";
   c.innerHTML = `<span class="dot ${cls}"></span><span>${esc(txt)}</span>`;
-  c.title = viaApi ? "From the official game API (every 30 minutes). Live data needs the Steam app's game window." : (g.why || "");
+  c.title = viaApi ? "From the official game API (every 30 minutes)." : (g.why || "");
   const gi = g.gameinfo || {};
   $("patch").hidden = !gi.patch;
   $("patch").textContent = gi.patch ? `Game ${gi.patch}${gi.maintenance ? " · maintenance" : ""}` : "";
