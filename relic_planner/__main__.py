@@ -1,4 +1,4 @@
-"""Print which solo dungeons to run today."""
+"""Print which solo dungeons to run today, from the dashboard's last game API read of them."""
 from __future__ import annotations
 
 import argparse
@@ -11,7 +11,6 @@ from pathlib import Path
 from . import formulas as F
 from .planner import POWERUP_NAMES, evaluate, todays_plan
 from .relic_model import check_logs
-from .sim import simulate_run
 
 
 def _dur(sec: float | None) -> str:
@@ -44,29 +43,6 @@ def _rooms(d: dict) -> str:
     return "".join(letters.get(s.get("type"), "?") for s in d.get("steps") or [])
 
 
-def streak_check(stats: dict, logs: list[dict], limit: int = 10) -> str | None:
-    """Replay logged runs with your current stats and compare the level reached."""
-    from .relic_model import log_levels
-    diffs = []
-    for row in logs[:limit]:
-        levels = log_levels(row)
-        start, top = row.get("starting_level"), row.get("level")
-        if not levels or start is None or top is None:
-            continue
-        rooms = [s for s in levels[0].get("steps") or [] if s.get("type")]
-        d = {"steps": [{"step": s.get("stepIndex", i), "type": s["type"]} for i, s in enumerate(rooms)],
-             "boss_weakness": row.get("boss_weakness"),
-             "difficulty_modifier": row.get("difficulty_modifier") or 0}
-        diffs.append(simulate_run(stats, d, int(start)).highest_cleared - int(top))
-    if not diffs:
-        return None
-    avg = sum(diffs) / len(diffs)
-    msg = f"Simulator vs last {len(diffs)} runs: {avg:+.1f} levels (today's stats)."
-    if avg < -2:
-        msg += " Unexpectedly low."
-    return msg
-
-
 def _price(p: dict) -> str:
     return ", ".join(f"{_num(n)} {k.replace('_', ' ')}" for k, n in p.items() if n)
 
@@ -75,8 +51,7 @@ def show_upgrades(data: dict, stats: dict, start: int, model) -> int:
     from .upgrades import greedy_plan, options, sample_dungeons
     setup = {k: v for k, v in (data.get("setup") or {}).items() if isinstance(v, dict) and k != "powerups"}
     if not setup:
-        print("Your Dungeon Setup is not loaded. In the game, open Dungeons > Setup once, then run this again.",
-              file=sys.stderr)
+        print("Your Dungeon Setup is not in the game API data yet.", file=sys.stderr)
         return 3
     wallet = data.get("wallet") or {}
     sample = sample_dungeons(data.get("dungeons") or [], data.get("logs") or [])
@@ -115,29 +90,10 @@ def show_upgrades(data: dict, stats: dict, start: int, model) -> int:
     return 0
 
 
-def _print_tracker(data: dict) -> None:
-    from .tracker import PredictionLog, summary
-    preds = []
-    try:
-        from stellar_dashboard.paths import home_dir
-        preds = PredictionLog(home_dir() / "dungeons" / "predictions.jsonl").load()
-    except Exception:  # noqa: BLE001 - the dashboard is optional
-        pass
-    t = summary(data.get("logs") or [], preds, now=data.get("now"))
-    if not t["complete"]:
-        return
-    line = f"\nRelics: {_num(t['today'])} today, {_num(t['last_7_days'])} last 7 days"
-    if t["matched"]:
-        line += f", actual/predicted {t['actual_vs_predicted'] * 100:.0f}% ({t['matched']} runs)"
-    print(line)
-
-
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="relic_planner", description=__doc__)
-    ap.add_argument("--from-file", help="Plan from a saved snapshot instead of the running game")
+    ap.add_argument("--from-file", help="Plan from a saved read instead of the dashboard's last one")
     ap.add_argument("--save", help="Also save what was read to this JSON file")
-    ap.add_argument("--game-port", type=int, help="Game DevTools port, if not found automatically")
-    ap.add_argument("--user-data", help="Game profile folder, if not found automatically")
     ap.add_argument("--avoid-travel", action="store_true", help="Only plan entrances you can enter from here")
     ap.add_argument("--max-travel", type=float, metavar="LY",
                     help="Skip entrances farther than this from where you are (unless a station is close enough)")
@@ -150,24 +106,22 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
 
     if a.from_file:
-        data = json.loads(Path(a.from_file).read_text(encoding="utf-8"))
+        src = Path(a.from_file)
     else:
-        import tempfile
-        from .reader import read_game
-        from .shared import SharedFeed
-        doc = SharedFeed("dungeons.json", "dungeons", tempfile.gettempdir()).get()
-        try:
-            data = read_game(a.game_port, a.user_data, shared=doc["dungeons"] if doc else None)
-        except Exception as exc:  # noqa: BLE001 - shown to the user
-            print(f"Could not read the game: {exc}", file=sys.stderr)
-            return 2
+        from stellar_dashboard.paths import home_dir
+        src = home_dir() / "dungeons" / "last_read.json"
+    try:
+        data = json.loads(src.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"Could not read {src} ({exc}). Open the dashboard's Dungeons tab with your game API key set first.",
+              file=sys.stderr)
+        return 2
     if a.save:
         Path(a.save).write_text(json.dumps(data, indent=1), encoding="utf-8")
 
     stats = data.get("stats")
     if not stats:
-        print("Your solo dungeon stats are not loaded yet. In the game, open Dungeons > Solo once, "
-              "then run this again.", file=sys.stderr)
+        print("Your solo dungeon stats could not be worked out from the game API data yet.", file=sys.stderr)
         return 3
     for err in data.get("errors") or []:
         print(f"note: {err}", file=sys.stderr)
@@ -199,12 +153,7 @@ def main(argv=None) -> int:
         return 0
 
     unit = "relics" if model.fitted else "score"
-    print(f"Start level {start}   entry cost {_num(F.entry_cost(start))} credits   "
-          f"runs today {runs_done}/{F.SOLO_MAX_DAILY_RUNS}   relics held {_num(data.get('relics') or 0)}")
-    print(model.describe())
-    check = streak_check(stats, data.get("logs") or [])
-    if check:
-        print(check)
+    print(f"Start level {start}   entry cost {_num(F.entry_cost(start))} credits")
     print()
     if not picks:
         print("No solo dungeon entrances are open. Explore new systems (or send the Voyager) to find some.")
@@ -244,7 +193,6 @@ def main(argv=None) -> int:
             print(f"  {i}. {_name(p.dungeon):22} [{_coords(p.dungeon) or '?'}] {_num(p.relics):>6} relics  lvl {st.start_level}->{p.run.highest_cleared}"
                   f"  closes {_dur(p.expires_in)}  {p.access}{dist}{pu}{pws}")
         print(f"Next start after these: {seq[-1].next_start} (now {start})   powers: obsidian/ivory/iron/onyx")
-    _print_tracker(data)
     print("\nB battle  G gather  C craft  E explore  X boss  |  * plan  x ran/expired  - too far")
     return 0
 

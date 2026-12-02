@@ -56,30 +56,14 @@ def test_missing_inputs_give_none_not_a_guess():
     assert dungeon_level_bonus(0) == 0 and dungeon_level_bonus(12) == 25 + 20 + 6
 
 
-def test_api_stats_fill_gaps_from_the_last_window_read():
-    window = {"now": 1000, "stats_at": 900, "relics": 5,
-              "stats": {"damage": 1, "hp": 1, "gather": 777.5, "craft": 1, "explore": 1, "recent_clears": [9, 8]}}
-    user = {k: v for k, v in USER.items() if k != "battlefield"}
-    data = dict(solo_from_user(user), now=5000, user_at=4900)
-    keep_stats(data, window)
-    s = data["stats"]
-    assert data["stats_source"] == "api" and data["stats_at"] == 4900 and data["stats_filled"] == ["gather"]
-    assert s["gather"] == 777.5 and s["damage"] > 1 and s["recent_clears"] == [9, 8] and data["relics"] == 5
-    assert stats_note(data) == "Solo stats worked out from the game API; gather from the game window, 1 h ago"
-    later = dict(solo_from_user(user), now=6000, user_at=6000)
-    keep_stats(later, data)                       # the window read is still the source of gather
-    assert later["stats"]["gather"] == 777.5 and later["window_stats_at"] == 900
-    win = {"now": 7000, "window_at": 7000, "stats": {"hp": 2}, "stats_api": {"hp": 3}}
-    keep_stats(win, later)
-    assert win["stats"] == {"hp": 2} and win["stats_source"] == "window" and "stats_api" not in win
-    assert stats_note(win) is None
-
-
-def test_api_stats_without_a_window_read_need_every_stat():
+def test_api_stats_need_every_stat():
     full = dict(solo_from_user(USER), now=10, user_at=10)
     keep_stats(full, None)
-    assert full["stats_source"] == "api" and full["stats_filled"] == []
+    assert full["stats_computed"] and full["stats_at"] == 10 and "stats_api" not in full
     assert stats_note(full) == "Solo stats worked out from the game API"
-    partial = dict(solo_from_user({k: v for k, v in USER.items() if k != "battlefield"}), now=10)
+    partial = dict(solo_from_user({k: v for k, v in USER.items() if k != "battlefield"}), now=20)
     keep_stats(partial, None)
     assert not partial.get("stats") and "stats_api" not in partial
+    later = dict(solo_from_user({k: v for k, v in USER.items() if k != "battlefield"}), now=30)
+    keep_stats(later, full)                       # a read without stats keeps the last ones
+    assert later["stats"] == full["stats"] and later["stats_at"] == 10

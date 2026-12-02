@@ -160,24 +160,6 @@ def test_sequential_plan_raises_start_level_between_runs():
     assert all(s.pick.relics > 0 for s in seq)
 
 
-def test_tracker_sums_days_and_matches_predictions(tmp_path):
-    from relic_planner.tracker import PredictionLog, summary
-    now = 1_800_000_000
-    log = PredictionLog(tmp_path / "p.jsonl")
-    log.record([{"reward_modifier": 40, "difficulty_modifier": -11, "boss_weakness": "em", "relics": 2200, "highest": 72}],
-               62, now - 3000)
-    import relic_planner.tracker as T
-    T.KEEP_DAYS = 10**6
-    logs = [{"completedAt": now - 1000, "starting_level": 62, "level": 72, "reward_modifier": 40,
-             "difficulty_modifier": -11, "boss_weakness": "em", "rewards": {"dungeon_relics": 2265}},
-            {"completedAt": now - 9 * 86400, "starting_level": 60, "level": 70, "reward_modifier": 0,
-             "difficulty_modifier": 0, "boss_weakness": "em", "rewards": {"dungeon_relics": 1000}}]
-    t = summary(logs, log.load(), now=now)
-    assert t["today"] == 2265 and t["last_7_days"] == 2265
-    assert t["matched"] == 1 and t["runs"][0]["predicted"] == 2200
-    assert sum(v for _, v in t["per_day"]) == 3265
-
-
 def test_powers_per_room_and_failed_level():
     from relic_planner.powers import for_run, per_room
     from relic_planner.sim import RunResult
@@ -185,17 +167,6 @@ def test_powers_per_room_and_failed_level():
     run = RunResult(start_level=10, levels_cleared=[10], failed_level=11, failed_cleared_types=["gather"])
     d = {"steps": [{"type": "battle"}, {"type": "gather"}, {"type": "craft"}, {"type": "boss"}]}
     assert for_run(run, d) == {"obsidian": 4, "ivory": 2 + 2, "iron": 2, "onyx": 0}
-
-
-def test_shared_entrance_marked_ran_from_own_logs():
-    from relic_planner.reader import mark_ran_from_logs
-    d = {"dungeons": [{"reward_modifier": 10, "difficulty_modifier": -5, "boss_weakness": "fire",
-                       "spawnAt": 100, "closesAt": 200, "already_ran": False},
-                      {"reward_modifier": 10, "difficulty_modifier": -5, "boss_weakness": "fire",
-                       "spawnAt": 300, "closesAt": 400, "already_ran": False}],
-         "logs": [{"reward_modifier": 10, "difficulty_modifier": -5, "boss_weakness": "fire", "completedAt": 150}]}
-    mark_ran_from_logs(d)
-    assert [x["already_ran"] for x in d["dungeons"]] == [True, False]
 
 
 def test_shared_feed_freshness(tmp_path):
@@ -211,11 +182,11 @@ def test_shared_feed_freshness(tmp_path):
 
 def test_read_without_stats_keeps_the_last_ones():
     from relic_planner.dashboard import keep_stats
-    old = {"now": 100, "stats": {"a": 1}, "setup": {"b": 2}, "powerups": {}, "relics": 5}
+    old = {"now": 100, "stats": {"a": 1}}
     keep_stats(old, None)
     new = {"now": 200, "stats": None}
     keep_stats(new, old)
-    assert new["stats"] == {"a": 1} and new["relics"] == 5 and new["stats_at"] == 100
+    assert new["stats"] == {"a": 1} and new["stats_at"] == 100
     fresh = {"now": 300, "stats": {"a": 2}}
     keep_stats(fresh, new)
     assert fresh["stats_at"] == 300

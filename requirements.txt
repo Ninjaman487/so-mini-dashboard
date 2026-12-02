@@ -1,1 +1,1 @@
-websocket-client>=1.6
+# The dashboard needs only the Python standard library.

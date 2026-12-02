@@ -28,7 +28,6 @@ subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "
                 "--hidden-import", "relic_planner.dashboard",
                 "--add-data", f"squads/squads_panel.html{sep}squads",
                 "--hidden-import", "squads.squads",
-                "--hidden-import", "relic_planner.replay_view",
                 "--hidden-import", "relic_planner.shared",
                 "launcher.py"], cwd=ROOT, check=True)
 print(f"Built dist/SO-Mini-Dashboard.exe (version {version})")

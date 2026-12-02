@@ -146,7 +146,7 @@ def test_addon_reads_only_the_game_api(tmp_path):
     from types import SimpleNamespace
     a = S.SquadsAddon(carry_over=(tmp_path / "old.json", tmp_path / "old.jsonl"))
     (tmp_path / "old.jsonl").write_text('{"day":"2026-11-28","t":0,"n":0,"squads":{}}\n')
-    reader = SimpleNamespace(api=None, capture=object(), port=1)   # a game window must not be used
+    reader = SimpleNamespace(api=None)
     a.start(SimpleNamespace(reader=reader, data_home=tmp_path / "home", args=SimpleNamespace(no_shared_data=True)))
     assert len(S.load_history(a.history)) == 1              # history from the older copy carried over
     try:

@@ -159,34 +159,6 @@ def solo_stats_from_user(user: dict) -> dict | None:
     return out
 
 
-def last_window_stats(old: dict | None) -> tuple:
-    """The last solo stats read from the game window, and when."""
-    old = old or {}
-    if old.get("stats_source") == "api":
-        return old.get("window_stats"), old.get("window_stats_at")
-    return old.get("stats"), old.get("stats_at") or old.get("now")
-
-
-def merge_api_stats(data: dict, old: dict | None) -> bool:
-    """Use the API's computed stats when this read has none from the game window.
-
-    A stat the API could not give (and recent clears, which only the window has) comes from the last
-    window read. Returns False, changing nothing but dropping ``stats_api``, when stats are still missing.
-    """
-    api = data.pop("stats_api", None)
-    if data.get("stats") or not api:
-        return False
-    win, win_at = last_window_stats(old)
-    win = win or {}
-    stats = dict(api)
-    filled = [k for k in (*STAT_NAMES, "highest_cleared") if stats.get(k) is None and win.get(k) is not None]
-    for k in filled:
-        stats[k] = win[k]
-    if any(stats.get(k) is None for k in STAT_NAMES):
-        return False
-    if win.get("recent_clears") is not None:
-        stats.setdefault("recent_clears", win["recent_clears"])
-    data.update(stats=stats, stats_source="api", stats_filled=[k for k in filled if k in STAT_NAMES],
-                window_stats=win or None, window_stats_at=win_at,
-                stats_at=data.get("user_at") or data.get("now"))
-    return True
+def complete(stats: dict | None) -> bool:
+    """Whether worked-out stats have every stat the planner needs."""
+    return bool(stats) and all(stats.get(k) is not None for k in STAT_NAMES)
