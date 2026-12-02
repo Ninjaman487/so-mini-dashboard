@@ -140,3 +140,27 @@ def test_squad_bonuses_from_rankings_api():
     assert data["source"] == "api" and not data["errors"]
     beta = next(r for r in build(data)["squads"] if r["name"] == "Beta")
     assert beta["levels"].get("amplifier") == 20 or beta["levels"].get("Amplifier") == 20
+
+
+def test_addon_reads_only_the_game_api(tmp_path):
+    from types import SimpleNamespace
+    a = S.SquadsAddon(carry_over=(tmp_path / "old.json", tmp_path / "old.jsonl"))
+    (tmp_path / "old.jsonl").write_text('{"day":"2026-11-28","t":0,"n":0,"squads":{}}\n')
+    reader = SimpleNamespace(api=None, capture=object(), port=1)   # a game window must not be used
+    a.start(SimpleNamespace(reader=reader, data_home=tmp_path / "home", args=SimpleNamespace(no_shared_data=True)))
+    assert len(S.load_history(a.history)) == 1              # history from the older copy carried over
+    try:
+        a._read()
+        assert False, "read without an API key"
+    except RuntimeError as exc:
+        assert "API key" in str(exc)
+    api = FakeAPI({
+        "/public/rankings": {"rankings": [{"key": "sq-amp", "title": "Squadron Amplifier", "scope": "squadron"}]},
+        "/public/rankings/sq-amp": {"results": [{"squadron": "Beta", "value": {"magnitude1": 20}}]},
+        "/public/stations": {"stations": [{"squadron": "Beta", "name": "B1"}]},
+        "/public/user": {"squadron": {"name": "Beta"}, "squadronSpaceStations": [{"name": "B1"}]}})
+    api.key = "k"
+    api.user = lambda: api.get("/public/user")
+    reader.api = api
+    beta = next(r for r in build(a._read())["squads"] if r["name"] == "Beta")
+    assert beta["own"] and beta["stations"] == 1 and beta["total"]["resources"] == 45
