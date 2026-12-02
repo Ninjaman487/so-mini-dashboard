@@ -40,113 +40,9 @@ def barracks_pct(level: int) -> int:
     return t
 
 
-READ_EXPR = r"""(()=>{
-  const lv=b=>({name:b&&b.name,level:typeof (b&&b.level)==='number'?b.level:null});
-  let app=null; const root=document.querySelector('#q-app');
-  if(root&&root.__vue_app__) app=root.__vue_app__;
-  if(!app){for(const n of document.querySelectorAll('body *')){if(n.__vue_app__){app=n.__vue_app__;break}}}
-  let own=null;
-  if(app&&app.config.globalProperties.$pinia){const s=app.config.globalProperties.$pinia.state.value;
-    const Q=s.squadronStore||{};
-    let sq=null; for(const k in s){const v=s[k]; if(v&&v.squadron&&typeof v.squadron==='object'&&v.squadron.name){sq=v.squadron;break}}
-    if(sq){const st=(Q.spaceStations||[]);
-      const ds=(sq.dungeons&&sq.dungeons.statistics)||{}, dn=%(dungeons)s;
-      own={name:sq.name,buildings:(Array.isArray(sq.buildings)?sq.buildings.map(lv):[]).concat(
-             Object.keys(dn).filter(k=>ds[k+'Runs']&&typeof ds[k+'Runs'].highest==='number')
-               .map(k=>({name:dn[k],level:ds[k+'Runs'].highest}))),
-           stations:st.length?st.filter(t=>t&&t.system_parked).length:null};}}
-  return {ok:true,own,errors:[],now:Date.now()/1000};
-})()"""
-
-
-def _name(v):
-    return v if isinstance(v, str) or v is None else (v.get("name") or v.get("username")) if isinstance(v, dict) else None
-
-
-def _rows(d, *keys):
-    if isinstance(d, list):
-        return d
-    d = d if isinstance(d, dict) else {}
-    return next((d[k] for k in keys if isinstance(d.get(k), list)), [])
-
-
-def _lv(b):
-    b = b if isinstance(b, dict) else {}
-    return {"name": b.get("name"), "level": b["level"] if isinstance(b.get("level"), (int, float)) else None}
-
-
-def _count(v):
-    return len(v) if isinstance(v, list) else v if isinstance(v, (int, float)) else None
-
-
-def seen_squads(capture) -> dict:
-    """Squadron lists, stations, rankings and profiles the game itself loaded."""
-    _, al = capture.get("/api/squadrons/all")
-    lst = [{"name": q.get("name"), "members": _count(q.get("members")),
-            "max_members": q.get("maxMembers") if isinstance(q.get("maxMembers"), (int, float)) else None,
-            "leader": _name(q.get("leader")), "reputation": q.get("reputation") if isinstance(q.get("reputation"), (int, float)) else None,
-            "stations": _count(q.get("spaceStations")),
-            "buildings": [_lv(b) for b in q["buildings"]] if isinstance(q.get("buildings"), list) else None}
-           for q in _rows(al, "squadronList", "squadrons", "results") if isinstance(q, dict) and q.get("name")]
-    _, ss = capture.get("/api/squadrons/allspacestations")
-    stations = []
-    for t in _rows(ss, "spaceStations", "results"):
-        if not isinstance(t, dict):
-            continue
-        sp = t.get("system_parked") if isinstance(t.get("system_parked"), dict) else None
-        stations.append({"owner": _name(t.get("owner")), "name": t.get("name"), "system": sp and sp.get("name"),
-                         "x": sp and sp.get("coordinate_x"), "y": sp and sp.get("coordinate_y"), "parked": bool(sp),
-                         "stats": {k: v for k, v in t.items() if isinstance(v, (int, float, bool))}})
-    ranks = {}
-    for url, _, d in reversed(capture.find("/api/rankings/player/")):
-        cat = url.split("?")[0].rsplit("/", 1)[-1]
-        if cat in RANKED:
-            ranks.setdefault(cat, {})
-            for r in _rows(d, "results", "rows"):
-                if isinstance(r, dict) and _name(r.get("squadron")):
-                    v = r.get("value")
-                    ranks[cat][(_name(r.get("squadron")), _name(r.get("user")))] = {
-                        "squadron": _name(r.get("squadron")), "user": _name(r.get("user")),
-                        "value": v.get("magnitude1") if isinstance(v, dict) else v}
-    profiles = {}
-    for _, _, p in capture.find("/api/player/publicprofile/"):
-        sq = p.get("squadron") or (p.get("data") or {}).get("squadron") if isinstance(p, dict) else None
-        if isinstance(sq, dict) and sq.get("name") and sq["name"] not in profiles:
-            profiles[sq["name"]] = {"buildings": [_lv(b) for b in sq.get("buildings") or []],
-                                    "stations": sq.get("spacestations") if isinstance(sq.get("spacestations"), (int, float)) else None}
-    return {"list": lst, "stations": stations, "ranks": {k: list(v.values()) for k, v in ranks.items()},
-            "profiles": profiles}
-
-
-def read_squads(port: int | None = None, user_data: str | None = None, shared: dict | None = None,
-                capture=None) -> dict:
-    """Your own squadron from the game window, with the shared copy or what the game itself loaded."""
-    from relic_planner import cdp as cdplib
-    p = cdplib.find_port(user_data, port)
-    if not p:
-        raise cdplib.CDPError("Stellar Odyssey is not running (no DevTools port found)")
-    target = cdplib.pick_game_target(cdplib.page_targets(p))
-    if not target:
-        raise cdplib.CDPError("The game window was not found")
-    s = cdplib.Session(target["webSocketDebuggerUrl"])
-    try:
-        data = s.evaluate(READ_EXPR % {"dungeons": json.dumps(DUNGEONS if SQUAD_DUNGEONS else {})}, timeout=10.0)
-    finally:
-        s.close()
-    if not isinstance(data, dict) or not data.get("ok"):
-        raise cdplib.CDPError(f"Could not read squadrons: {data!r}")
-    if shared:
-        data.update(from_shared(shared))
-    elif capture:
-        data.update(seen_squads(capture))
-    if not data.get("list") and not data.get("ranks"):
-        data["errors"].append("No squadron list yet. Open the squadron list in the game.")
-    return data
-
-
 def own_from_user(user: dict) -> dict | None:
     """Your squadron from the game API's /user: its name and parked stations (building levels come from the
-    game window or the shared list)."""
+    squadron rankings or the shared list)."""
     sq = (user or {}).get("squadron")
     if not isinstance(sq, dict) or not sq.get("name"):
         return None
@@ -406,7 +302,9 @@ def _json(obj, code=200):
 class SquadsAddon(Addon):
     name = "squads"
 
-    def __init__(self):
+    def __init__(self, carry_over: tuple | None = None):
+        """``carry_over``: (last read, history) files from an older copy of this tab, brought in once."""
+        self.carry_over = carry_over
         self.lock = threading.Lock()
         self.data = None
         self.error = None
@@ -422,6 +320,12 @@ class SquadsAddon(Addon):
         folder.mkdir(parents=True, exist_ok=True)
         self.save = folder / "last_read.json"
         self.history = folder / "history.jsonl"
+        for old, new in zip(self.carry_over or (), (self.save, self.history)):
+            try:
+                if old and Path(old).is_file() and not new.exists():
+                    new.write_bytes(Path(old).read_bytes())
+            except OSError:
+                pass
         from relic_planner.shared import SharedFeed
         self.feed = SharedFeed("squads.json", "squads", folder, enabled=not getattr(ctx.args, "no_shared_data", False))
         try:
@@ -436,22 +340,20 @@ class SquadsAddon(Addon):
                 pass
 
     def _read(self):
-        r = self.reader
-        api = getattr(r, "api", None)
-        user = api.user()[1] if api else None
-        routes = api_routes(api) if api and api.key else {}
+        """Game API only: squadron rankings, parked stations and /user once a day, plus the shared list."""
+        api = getattr(self.reader, "api", None)
+        if not api or not api.key:
+            raise RuntimeError("Add your game API key under API to see squad bonuses.")
+        user = api.user()[1]
+        routes = api_routes(api)
         if routes and all(api.get(ep)[0] for ep in routes.values()) and api.get("/public/stations")[0]:
             return read_squads_api(user, self.feed.fresh(SHARED_MAX_AGE), from_api(api, routes))
-        try:
-            data = read_squads(getattr(r, "port", None) or getattr(r, "port_arg", None), getattr(r, "user_data", None),
-                               shared=self.feed.fresh(SHARED_MAX_AGE), capture=getattr(r, "capture", None))
-        except Exception:  # noqa: BLE001 - the game window is optional when the API has your squadron
-            if not user:
-                raise
-            return read_squads_api(user, self.feed.fresh(SHARED_MAX_AGE))
-        if not data.get("own") and user:
-            data["own"] = own_from_user(user)
-        return data
+        shared = self.feed.fresh(SHARED_MAX_AGE)
+        if (shared or user) and self.data is None:     # keep a full saved read over a partial one
+            data = read_squads_api(user, shared)
+            data["errors"] = ["Waiting for the game API's squadron rankings; they are read once a day."]
+            return data
+        raise RuntimeError("Waiting for the game API's squadron rankings; they are read once a day.")
 
     def _update(self):
         try:
@@ -475,9 +377,6 @@ class SquadsAddon(Addon):
         now = time.time()
         newer = (self.data is not None and now - self.tried > 120
                  and self.feed.newer_than(self.data.get("shared_at") or 0, SHARED_MAX_AGE, now))
-        cap = getattr(self.reader, "capture", None)
-        newer = newer or bool(cap and cap.newest(("/api/squadrons/", "/api/rankings/player/squadron", "/api/player/publicprofile/"))
-                              > max(self.at, self.tried))
         api = getattr(self.reader, "api", None)
         if api and api.key:
             routes = api_routes(api)

@@ -29,6 +29,12 @@
 .sq-chip i { width:10px; height:3px; border-radius:2px; display:inline-block; }
 .sq-chip button { all:unset; cursor:pointer; color:var(--muted); }
 .sq-chart text { fill:var(--muted); font-size:11px; }
+#sqhchart { position:relative; }
+.sq-chart { cursor:crosshair; }
+.sq-tip { position:absolute; pointer-events:none; background:var(--surface); border:1px solid var(--axis); border-radius:8px;
+  padding:6px 9px; font-size:12px; box-shadow:0 4px 14px rgba(0,0,0,.35); white-space:nowrap; z-index:3; }
+.sq-tip b { display:block; margin-bottom:3px; } .sq-tip i { display:inline-block; width:10px; height:3px; border-radius:2px; margin-right:6px; vertical-align:middle; }
+.sq-tip .v { float:right; margin-left:14px; font-variant-numeric:tabular-nums; }
 .sq-delta { width:auto; } .sq-delta td, .sq-delta th { padding:4px 18px 4px 0; font-size:13px; border:0; }
 .sq-t tr.sq-gone td { color:var(--muted); }
 .sq-up { color:var(--good); } .sq-down { color:var(--bad); }
@@ -43,14 +49,18 @@
   </div>
   <div class="card"><div class="sq-bar"><h2 style="flex:1">All Squadrons <span class="count" id="sqsub"></span></h2>
       <input id="sqfind" type="search" placeholder="Find a squadron"></div>
-    <p class="sub">Click a row for the breakdown by source. #n is the rank in that column.
-      "Resources in Enemy Systems": the Amplifier and Barracks do not work in systems another squadron claimed.</p>
+    <p class="sub">What each squadron's members get from the squadron, added together. Click a row for the breakdown by source.
+      Resources & Credits = Amplifier (2%/lvl) + 5% per parked station.
+      Battle & Gather XP = Trainer (1%/lvl) + 5% per parked station.
+      Crafting XP & Craftron = Forge: 3%/lvl chance of +50% crafting XP, and +3%/lvl Craftron 3000 XP. #n is the rank in that column.
+      "Resources in Enemy Systems" is what is left in a system another squadron claimed: the Amplifier and Barracks stop working there.</p>
     <div class="sq-scroll"><div id="sqtable"></div></div><div id="sqgonebar"></div></div>
   <div class="card"><h2>Over time <span class="count" id="sqhsub"></span></h2>
-    <p class="sub">One snapshot a day of every squadron.</p>
+    <p class="sub">One snapshot a day of every squadron, saved when the tab updates (once a day, or when you press Refresh).</p>
     <div class="sq-hbar">
       <select id="sqhmetric"></select>
       <select id="sqhmode"><option value="v">Value</option><option value="r">Rank</option></select>
+      <label class="mut">From <select id="sqhfrom"></select></label><label class="mut">To <select id="sqhto"></select></label>
       <select id="sqhadd"><option value="">Compare with…</option></select>
       <span id="sqhchips"></span></div>
     <div id="sqhchart"></div>
@@ -61,6 +71,7 @@
 (() => {
 const {$, esc, num, api, hooks} = SD;
 SD.addTab("squads", "Squad Bonuses", "").append(document.getElementById("sq-view").content.cloneNode(true));
+// Rank columns: competition ranking (ties share a rank) over every squadron.
 const RANKED = {res: r => r.total.resources, cred: r => r.total.credits, bxp: r => r.total.battle_xp,
                 gxp: r => r.total.gather_xp, cft: r => r.total.craftron, cxp: r => r.total.craft_xp,
                 exp: r => r.total.explore_xp, batt: r => r.barracks, enemy: r => r.in_enemy_space.resources,
@@ -78,6 +89,9 @@ let V = null, busy = false, at = 0, open = new Set(), sortKey = localStorage.get
 const pct = v => v == null ? '<span class="unk">?</span>' : v ? "+" + num(v) + "%" : '<span class="unk">0%</span>';
 const lvl = (r, k) => r.levels[k] == null ? '<span class="unk" title="Not listed in the rankings or a profile">?</span>' : num(r.levels[k]);
 const dl = (r, k) => r.levels[k] == null ? "?" : num(r.levels[k]);
+// Only while squadron dungeons count (see SQUAD_DUNGEONS in squads.py). Without them the Forge is the only
+// source of both the crafting XP bonus chance and the Craftron 3000 bonus, so the two share one column.
+// The same goes for resources and credits (Amplifier + stations) and battle and gather XP (Trainer + stations).
 const DCOLS = new Set(["dung", "cxp", "cft", "cred", "gxp"]);
 const MERGED = {craft: "Crafting XP & Craftron", res: "Resources & Credits", bxp: "Battle & Gather XP"};
 const cols = () => COLS.filter(c => V.dungeons || !DCOLS.has(c[0]))
@@ -102,6 +116,8 @@ const COLS = [
   ["enemy", "Resources in Enemy Systems", r => r.in_enemy_space.resources, true],
 ];
 
+// The server answers at once with the saved data and reads the game again in the background
+// when that data is over 10 minutes old; while it reads, this asks again every few seconds.
 let poll = null;
 function stamp() {
   if (!V) return;
@@ -128,6 +144,7 @@ $("sqfind").oninput = () => V && V.ok && table();
 function render() {
   if (!V.ok) { $("sqmsg").innerHTML = `<div class="empty">${esc(V.why || "No data yet.")}</div>`; $("sqhead").innerHTML = $("sqtable").innerHTML = ""; return; }
   const notes = [...(V.errors || [])];
+  if (V.profiles_skipped) notes.push(`${V.profiles_skipped} squadrons were not in the building rankings and are past the profile limit, so their buildings show "?".`);
   $("sqmsg").innerHTML = notes.map(e => `<div class="warnt">${esc(e)}</div>`).join("");
   ranks();
   const me = V.squads.find(r => r.own);
@@ -213,6 +230,7 @@ const HM = () => [["res", V && V.dungeons ? "Resources" : "Resources & Credits"]
 const HPCT = new Set(["res", "bxp", "batt", "craft", "enemy"]);
 const RANKABLE = new Set(["res", "bxp", "batt", "craft", "enemy", "st"]);
 const COLORS = ["var(--c0)", "var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c6)"];
+let hFrom = null, hTo = null;
 let H = null, hAt = 0, hPick = JSON.parse(localStorage.getItem("sq-hpick") || "null");
 const hMetric = () => localStorage.getItem("sq-hmetric") || "res", hMode = () => localStorage.getItem("sq-hmode") || "v";
 async function loadHistory() {
@@ -226,6 +244,7 @@ function renderHistory() {
   $("sqhsub").textContent = H.length + (H.length === 1 ? " day" : " days");
   const last = H[H.length - 1] || {squads: {}};
   const live = d => new Set(Object.keys(d.squads).filter(n => !d.squads[n].gone));
+  // Squadrons created and disbanded between each pair of days, newest first.
   const churn = [];
   for (let i = H.length - 1; i > 0 && churn.length < 10; i--) {
     const a = live(H[i - 1]), b = live(H[i]);
@@ -233,46 +252,115 @@ function renderHistory() {
     if (born.length || died.length) churn.push(`<div><b>${esc(H[i].day)}</b>${born.length ? ` · new: ${born.map(esc).join(", ")}` : ""}${died.length ? ` · gone: ${died.map(esc).join(", ")}` : ""}</div>`); }
   const own = Object.keys(last.squads).find(n => last.squads[n].own) || (V && (V.squads.find(r => r.own) || {}).name);
   if (!hPick) hPick = Object.entries(last.squads).filter(([n]) => n !== own).sort((a, b) => (b[1].res || 0) - (a[1].res || 0)).slice(0, 3).map(e => e[0]);
-  const shown = [own, ...hPick.filter(n => n !== own)].filter(Boolean).slice(0, 6);
+  // Your squadron is on the chart unless you remove it (remembered); "Compare with…" adds it back.
+  const hideOwn = localStorage.getItem("sq-hhideown") === "1";
+  const shown = [hideOwn ? null : own, ...hPick.filter(n => n !== own)].filter(Boolean).slice(0, 6);
   $("sqhadd").innerHTML = `<option value="">Compare with…</option>` + [...new Set(H.flatMap(d => Object.keys(d.squads)))].filter(n => !shown.includes(n))
     .sort((a, b) => a.localeCompare(b)).map(n => `<option>${esc(n)}</option>`).join("");
-  $("sqhchips").innerHTML = shown.map((n, i) => `<span class="sq-chip"><i style="background:${COLORS[i]}"></i>${esc(n)}${last.squads[n] && !last.squads[n].gone ? "" : ' <span class="mut">(gone)</span>'}${n === own ? "" : ` <button data-n="${esc(n)}" title="Remove">×</button>`}</span>`).join(" ");
-  document.querySelectorAll("#sqhchips button").forEach(b => b.onclick = () => { hPick = hPick.filter(n => n !== b.dataset.n); localStorage.setItem("sq-hpick", JSON.stringify(hPick)); renderHistory(); });
-  const ser = shown.map(n => H.map(d => [d.t, d.squads[n] ? d.squads[n][key] : null]).filter(p => p[1] != null));
+  // Colours stay with the squadron: yours is always the thick blue line, even after removing and re-adding it.
+  const others = shown.filter(n => n !== own), sty = n => n === own ? {c: COLORS[0], bold: true} : {c: COLORS[1 + others.indexOf(n)], bold: false};
+  $("sqhchips").innerHTML = shown.map(n => `<span class="sq-chip"><i style="background:${sty(n).c}"></i>${esc(n)}${last.squads[n] && !last.squads[n].gone ? "" : ' <span class="mut">(gone)</span>'} <button data-n="${esc(n)}" title="Remove">×</button></span>`).join(" ");
+  document.querySelectorAll("#sqhchips button").forEach(b => b.onclick = () => {
+    if (b.dataset.n === own) localStorage.setItem("sq-hhideown", "1");
+    else { hPick = hPick.filter(n => n !== b.dataset.n); localStorage.setItem("sq-hpick", JSON.stringify(hPick)); }
+    renderHistory(); });
+  // Period: From/To pick saved days (kept for this page view; the default is the whole history).
+  const dayList = H.map(d => d.day);
+  let f = dayList.includes(hFrom) ? hFrom : dayList[0], to = dayList.includes(hTo) ? hTo : dayList[dayList.length - 1];
+  if (f > to) [f, to] = [to, f];
+  const opt = sel => dayList.map(d => `<option${d === sel ? " selected" : ""}>${esc(d)}</option>`).join("");
+  $("sqhfrom").innerHTML = opt(f); $("sqhto").innerHTML = opt(to);
+  const HR = H.filter(d => d.day >= f && d.day <= to), ranged = HR.length !== H.length;
+  const ser = shown.map(n => HR.map(d => [d.t, d.squads[n] ? d.squads[n][key] : null]).filter(p => p[1] != null));
   $("sqhchart").innerHTML = H.length < 2 ? `<div class="empty">The chart starts once there are two days saved. Today's snapshot is in; the next one is taken tomorrow.</div>`
-    : chart(ser, mode === "r", HPCT.has(m) && mode === "v");
-  const at = days => { const t = last.t - days * 86400; let best = null; for (const d of H) if (d.t <= t + 3600) best = d; return best; };
+    : HR.length < 2 ? `<div class="empty">Pick a From and To at least one saved day apart.</div>`
+    : chart(ser, mode === "r", HPCT.has(m) && mode === "v", shown.map(sty), shown);
+  hoverChart();
+  // Your squadron's change against 1, 7 and 30 days ago.
+  const end = HR[HR.length - 1] || last;
+  const at = days => { const t = end.t - days * 86400; let best = null; for (const d of H) if (d.t <= t + 3600) best = d; return best; };
   const fmtv = (k, v) => v == null ? "–" : (HPCT.has(k) ? "+" + num(v) + "%" : num(v));
   const diff = (k, now, then, rank) => { if (now == null || then == null) return '<span class="mut">–</span>';
     const d = rank ? then - now : now - then; if (!d) return '<span class="mut">±0</span>';
     return `<span class="${d > 0 ? "sq-up" : "sq-down"}">${d > 0 ? "+" : "−"}${num(Math.abs(d))}${rank ? (d > 0 ? " ▲" : " ▼") : HPCT.has(k) ? " pts" : ""}</span>`; };
   $("sqhchurn").innerHTML = churn.length ? `<h3 style="margin:10px 0 4px">Squadrons created and disbanded</h3>${churn.join("")}`
     : H.length > 1 ? `<div class="mut" style="margin-top:8px">No squadrons created or disbanded since ${esc(H[0].day)}.</div>` : "";
-  const me = own && last.squads[own];
+  // The change table is for your squadron unless another one is picked (remembered).
+  const pickD = localStorage.getItem("sq-hdelta");
+  const who = pickD && end.squads[pickD] ? pickD : own;
+  const me = who && end.squads[who];
   if (!me) { $("sqhdelta").innerHTML = ""; return; }
-  const cols = [[1, "1 day"], [7, "7 days"], [30, "30 days"]].map(([d, l]) => [at(d), l]);
+  const cols = [[1, "vs 1 day before"], [7, "vs 7 days before"], [30, "vs 30 days before"]].map(([d, l]) => [at(d), l]);
+  if (ranged || HR.length > 1) cols.push([HR[0], "since " + HR[0].day]);
   const rows = HM().map(([k, l]) => `<tr><td>${l}</td><td class="n"><b>${fmtv(k, me[k])}</b>${RANKABLE.has(k) ? ` <span class="sq-rk">#${me["r_" + k]}</span>` : ""}</td>
-    ${cols.map(([d]) => { const o = d && d.squads[own]; return `<td class="n">${o ? diff(k, me[k], o[k]) + (RANKABLE.has(k) ? " · rank " + diff(k, me["r_" + k], o["r_" + k], true) : "") : '<span class="mut">–</span>'}</td>`; }).join("")}</tr>`).join("");
-  $("sqhdelta").innerHTML = `<h3 style="margin:6px 0">${esc(own)}: change</h3><table class="sq-delta"><tr><th></th><th class="n">Now</th>${cols.map(([, l]) => `<th class="n">vs ${l} ago</th>`).join("")}</tr>${rows}</table>`;
+    ${cols.map(([d]) => { const o = d && d.squads[who]; return `<td class="n">${o ? diff(k, me[k], o[k]) + (RANKABLE.has(k) ? " · rank " + diff(k, me["r_" + k], o["r_" + k], true) : "") : '<span class="mut">–</span>'}</td>`; }).join("")}</tr>`).join("");
+  const names = Object.keys(end.squads).filter(n => !end.squads[n].gone || n === who).sort((a, b) => a === own ? -1 : b === own ? 1 : a.localeCompare(b));
+  $("sqhdelta").innerHTML = `<h3 style="margin:6px 0"><select id="sqhwho" style="font:inherit;font-weight:650;padding:2px 6px;border-radius:6px;border:1px solid var(--axis);background:var(--surface);color:var(--ink)">${names.map(n => `<option${n === who ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>: change${ranged ? ` (${esc(f)} to ${esc(to)})` : ""}</h3><table class="sq-delta"><tr><th></th><th class="n">${ranged ? esc(to) : "Now"}</th>${cols.map(([, l]) => `<th class="n">${esc(l)}</th>`).join("")}</tr>${rows}</table>`;
+  $("sqhwho").onchange = () => { const n = $("sqhwho").value; n === own ? localStorage.removeItem("sq-hdelta") : localStorage.setItem("sq-hdelta", n); renderHistory(); };
 }
-function chart(ser, rank, isPct) {
+// A "nice" step (1, 2, 2.5 or 5 x 10^n) that splits 0..max into about five intervals.
+function niceStep(max) {
+  const raw = Math.max(max, 1) / 5, p = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 2.5, 5, 10].map(m => m * p).find(v => v >= raw);
+}
+let HOVER = null;   // per day: x position and every shown squadron's value, for the hover read-out
+function chart(ser, rank, isPct, sty, names) {
   const all = ser.flat(); if (!all.length) return `<div class="empty">No data for these squadrons.</div>`;
-  const w = 900, h = 220, pl = 44, pb = 20, xs = all.map(p => p[0]), ys = all.map(p => p[1]);
+  const w = 900, h = 220, pl = 48, pb = 20, pt = 8, xs = all.map(p => p[0]), ys = all.map(p => p[1]);
   const x0 = Math.min(...xs), xr = (Math.max(...xs) - x0) || 1;
-  let lo = Math.min(...ys), hi = Math.max(...ys); if (lo === hi) { lo -= 1; hi += 1; }
-  const X = t => pl + (t - x0) / xr * (w - pl - 8), Y = v => rank ? 8 + (v - lo) / (hi - lo) * (h - pb - 16) : 8 + (h - pb - 16) * (1 - (v - lo) / (hi - lo));
+  // Values start at 0; ranks run from #1 at the top. Both use evenly spaced ticks.
+  const step = niceStep(Math.max(...ys)), top = Math.max(step, Math.ceil(Math.max(...ys) / step) * step);
+  const lo = rank ? 1 : 0, hi = rank ? Math.max(top, 2) : top;
+  const ticks = [];
+  if (rank) { ticks.push(1); for (let v = step; v <= hi; v += step) if (v > 1) ticks.push(v); }
+  else for (let v = 0; v <= hi + step / 2; v += step) ticks.push(v);
+  const ih = h - pb - pt - 4;
+  const X = t => pl + (t - x0) / xr * (w - pl - 8);
+  const Y = v => rank ? pt + (v - lo) / (hi - lo) * ih : pt + ih * (1 - (v - lo) / (hi - lo));
   const lab = v => rank ? "#" + num(v) : num(v) + (isPct ? "%" : "");
   const day = t => new Date(t * 1000).toLocaleDateString([], {month:"short", day:"numeric"});
-  const lines = ser.map((pts, i) => pts.length ? `<polyline points="${pts.map(p => X(p[0]).toFixed(1) + "," + Y(p[1]).toFixed(1)).join(" ")}" fill="none" stroke="${COLORS[i]}" stroke-width="${i ? 1.6 : 2.6}"/>`
-    + pts.map(p => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="${i ? 2 : 3}" fill="${COLORS[i]}"><title>${day(p[0])}: ${lab(p[1])}</title></circle>`).join("") : "").join("");
-  return `<svg class="sq-chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="Squadron history">
-    <line x1="${pl}" x2="${w}" y1="${Y(hi)}" y2="${Y(hi)}" stroke="var(--grid)"/><line x1="${pl}" x2="${w}" y1="${Y(lo)}" y2="${Y(lo)}" stroke="var(--grid)"/>
-    <text x="${pl - 4}" y="${Y(hi) + 4}" text-anchor="end">${lab(hi)}</text><text x="${pl - 4}" y="${Y(lo) + 4}" text-anchor="end">${lab(lo)}</text>
-    <text x="${pl}" y="${h - 4}">${day(x0)}</text><text x="${w}" y="${h - 4}" text-anchor="end">${day(x0 + xr)}</text>${lines}</svg>`;
+  // One date label per saved day, thinned out so they never overlap.
+  const days = [...new Set(xs)].sort((a, b) => a - b), every = Math.max(1, Math.ceil(days.length / 10));
+  const xl = days.filter((t, i) => i % every === 0 || i === days.length - 1).map((t, i, a) =>
+    `<text x="${X(t).toFixed(1)}" y="${h - 4}" text-anchor="${a.length > 1 && i === a.length - 1 ? "end" : i === 0 ? "start" : "middle"}">${day(t)}</text>`).join("");
+  const grid = ticks.map(v => `<line x1="${pl}" x2="${w}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--grid)"/>
+    <text x="${pl - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${lab(v)}</text>`).join("");
+  const lines = ser.map((pts, i) => pts.length ? `<polyline points="${pts.map(p => X(p[0]).toFixed(1) + "," + Y(p[1]).toFixed(1)).join(" ")}" fill="none" stroke="${sty[i].c}" stroke-width="${sty[i].bold ? 2.6 : 1.6}"/>`
+    + pts.map(p => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="${sty[i].bold ? 3 : 2}" fill="${sty[i].c}"><title>${day(p[0])}: ${lab(p[1])}</title></circle>`).join("") : "").join("");
+  HOVER = {w, h, top: pt, bottom: pt + ih, days: days.map(t => ({x: X(t), label: day(t),
+    rows: ser.map((pts, i) => { const p = pts.find(q => q[0] === t); return p ? {name: names[i], c: sty[i].c, v: lab(p[1]), y: Y(p[1])} : null; }).filter(Boolean)}))};
+  return `<svg class="sq-chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="Squadron history">${grid}${xl}${lines}
+    <line id="sqhguide" y1="${pt}" y2="${pt + ih}" stroke="var(--axis)" stroke-dasharray="3 3" visibility="hidden"/><g id="sqhdots"></g></svg>`;
 }
 $("sqhmetric").onchange = () => { localStorage.setItem("sq-hmetric", $("sqhmetric").value); renderHistory(); };
+// Hovering anywhere over the chart picks the nearest day and lists every line's value on it.
+function hoverChart() {
+  const svg = document.querySelector("#sqhchart svg"); if (!svg || !HOVER) return;
+  const tip = document.createElement("div"); tip.className = "sq-tip"; tip.hidden = true; $("sqhchart").append(tip);
+  const hide = () => { tip.hidden = true; $("sqhguide").setAttribute("visibility", "hidden"); $("sqhdots").innerHTML = ""; };
+  svg.onmouseleave = hide;
+  svg.onmousemove = e => {
+    const r = svg.getBoundingClientRect(), sx = r.width / HOVER.w, x = (e.clientX - r.left) / sx;
+    let d = HOVER.days[0]; for (const q of HOVER.days) if (Math.abs(q.x - x) < Math.abs(d.x - x)) d = q;
+    if (!d || !d.rows.length) return hide();
+    $("sqhguide").setAttribute("x1", d.x); $("sqhguide").setAttribute("x2", d.x); $("sqhguide").setAttribute("visibility", "visible");
+    $("sqhdots").innerHTML = d.rows.map(q => `<circle cx="${d.x}" cy="${q.y}" r="5" fill="${q.c}" stroke="var(--surface)" stroke-width="2"/>`).join("");
+    tip.innerHTML = `<b>${esc(d.label)}</b>` + [...d.rows].sort((a, b) => a.y - b.y)
+      .map(q => `<div><i style="background:${q.c}"></i>${esc(q.name)}<span class="v">${esc(q.v)}</span></div>`).join("");
+    tip.hidden = false;
+    const box = $("sqhchart").getBoundingClientRect(), px = r.left - box.left + d.x * sx;
+    tip.style.left = Math.min(Math.max(0, px + 14), box.width - tip.offsetWidth) + "px";
+    if (px + 14 + tip.offsetWidth > box.width) tip.style.left = Math.max(0, px - 14 - tip.offsetWidth) + "px";
+    tip.style.top = (e.clientY - box.top - tip.offsetHeight / 2) + "px";
+  };
+}
+$("sqhfrom").onchange = () => { hFrom = $("sqhfrom").value; renderHistory(); };
+$("sqhto").onchange = () => { hTo = $("sqhto").value; renderHistory(); };
 $("sqhmode").onchange = () => { localStorage.setItem("sq-hmode", $("sqhmode").value); renderHistory(); };
-$("sqhadd").onchange = () => { const n = $("sqhadd").value; if (n) { hPick = [...(hPick || []), n].slice(-5); localStorage.setItem("sq-hpick", JSON.stringify(hPick)); renderHistory(); } };
+$("sqhadd").onchange = () => { const n = $("sqhadd").value;
+  const own = H && (Object.keys(H[H.length - 1].squads).find(k => H[H.length - 1].squads[k].own));
+  if (n && n === own) { localStorage.removeItem("sq-hhideown"); renderHistory(); return; }
+  if (n) { hPick = [...(hPick || []), n].slice(-5); localStorage.setItem("sq-hpick", JSON.stringify(hPick)); renderHistory(); } };
 
 hooks.show.push(t => { if (t === "squads") load(false); });   // cheap: the server decides when to read the game
 setInterval(() => { if (SD.tab === "squads") { stamp(); if (Date.now() - at > 600000) load(false); } }, 30000);
