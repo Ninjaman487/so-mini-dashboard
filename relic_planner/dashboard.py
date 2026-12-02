@@ -30,8 +30,14 @@ def keep_stats(data: dict, old: dict | None):
 
     An API read has no solo logs and may not have today's run count: those come from the last
     window read, the run count only if it was read today (runs reset at midnight UTC).
+    An API-only read (``api_only``) takes nothing from window reads: only its own stats, else the last API-only ones.
     """
     from .solo_stats import merge_api_stats
+    if data.get("api_only"):
+        merge_api_stats(data, None)
+        if not data.get("stats") and old and old.get("api_only") and old.get("stats"):
+            data.update(stats=old["stats"], stats_source="api", stats_at=old.get("stats_at") or old.get("now"))
+        return
     if data.get("stats"):
         data.pop("stats_api", None)
         data["stats_source"] = "window"
@@ -71,6 +77,11 @@ class DungeonsAddon(Addon):
         ap.add_argument("--import-replays", metavar="FILE",
                         help="Add replays from a saved file to the replay player")
 
+    @property
+    def window(self) -> bool:
+        """Whether the game window may be read: only where the reader connects to it."""
+        return bool(getattr(self.reader, "CDP", False))
+
     def start(self, ctx):
         from .tracker import PredictionLog
         self.args = ctx.args
@@ -88,6 +99,8 @@ class DungeonsAddon(Addon):
             self.recorded = self.data.get("now")
             if self.data.get("stats"):
                 self.data.setdefault("stats_at", self.at)
+            if not self.window and not self.data.get("api_only"):
+                self.data = None          # a saved read that used the game window
         except (OSError, ValueError, TypeError, AttributeError):
             self.data = None
         files = [Path(ctx.args.import_replays)] if getattr(ctx.args, "import_replays", None) else []
@@ -119,7 +132,26 @@ class DungeonsAddon(Addon):
         except OSError:
             pass
 
+    def _read_api_only(self) -> dict:
+        """The Dungeons tab from the game API: entrances, ran flags, location, stations, wallet,
+        Dungeon Setup and solo stats worked out from your account. Runs today, relics held and logs are unknown."""
+        from .reader import read_api
+        from .upgrades import RADIATION_COSTS
+        api = getattr(self.reader, "api", None)
+        if not api or not getattr(api, "key", None):
+            raise RuntimeError("Add your game API key under API to see Dungeons.")
+        if not (api.get("/public/solodungeons")[0] or api.user()[0]):
+            raise RuntimeError("Waiting for the first game API read.")
+        mats = sorted({x for c in RADIATION_COSTS.values() for x in c} - {"credits", "cosmic_dust"})
+        doc = self.feed.fresh(SHARED_MAX_AGE)
+        data = read_api(api, known=(self.data or {}).get("dungeons") or (doc or {}).get("dungeons"), mats=mats)
+        data["api_only"] = True
+        data["shared_at"] = None
+        return data
+
     def _read(self, live: bool = False) -> dict:
+        if not self.window:
+            return self._read_api_only()
         from .reader import read_game
         from .replay_view import seen_replays
         r = self.reader
@@ -180,7 +212,7 @@ class DungeonsAddon(Addon):
         cap = getattr(self.reader, "capture", None)
         newer = (self.data is not None and now - self.at > RETRY_SECONDS
                  and self.feed.newer_than(self.data.get("shared_at") or 0, SHARED_MAX_AGE, now))
-        newer = newer or bool(cap and cap.newest(("/api/dungeons/",)) > max(self.at, self.tried))
+        newer = newer or bool(self.window and cap and cap.newest(("/api/dungeons/",)) > max(self.at, self.tried))
         api = getattr(self.reader, "api", None)
         newer = newer or bool(api and max(api.get("/public/solodungeons")[0] or 0, api.user()[0] or 0)
                               > max(self.at, self.tried))
@@ -190,6 +222,8 @@ class DungeonsAddon(Addon):
 
     def _replays(self, path, query):
         from .replay_view import run_list, seen_replay
+        if not self.window:
+            return _json({"ok": False, "runs": [], "why": "Replays are not available in this build."})
         if path == "/api/dungeons/replays":
             runs = {r["id"]: r for r in self.replays.known()}
             runs.update({r["id"]: r for r in run_list((self.data or {}).get("logs") or [])})
@@ -222,7 +256,8 @@ class DungeonsAddon(Addon):
             data, error, busy = self.data, self.error, self.busy
         if data is None:
             return _json({"ok": False, "updating": busy,
-                          "why": "Reading the game…" if busy else (error or "No data yet.")})
+                          "why": ("Reading the game…" if self.window else "Reading the game API…") if busy
+                                 else (error or "No data yet.")})
         try:
             v = build(data, max_here=limit("max_here"), max_station=limit("max_station"),
                       predictions=self.predictions.load(),

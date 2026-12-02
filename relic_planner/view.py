@@ -60,9 +60,12 @@ def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
           chosen: list[str] | None = None) -> dict:
     stats = data.get("stats")
     out = {"ok": bool(stats), "read_at": data.get("now") or time.time(), "stats_at": data.get("stats_at"),
-           "source": data.get("source"), "stats_note": stats_note(data), "errors": data.get("errors") or []}
+           "source": data.get("source"), "stats_note": stats_note(data), "errors": data.get("errors") or [],
+           "api_only": bool(data.get("api_only"))}
     if not stats:
-        out["why"] = ("Your solo dungeon stats are not in the game API data. Open Dungeons > Solo once in the Steam app "
+        out["why"] = ("Your solo dungeon stats could not be worked out from the game API data yet (some ship, skill "
+                      "or Dungeon Setup values are missing). They are tried again on each API read."
+                      if data.get("api_only") else "Your solo dungeon stats are not in the game API data. Open Dungeons > Solo once in the Steam app "
                       "with the dashboard running; they are kept after that." if data.get("source") == "api"
                       else "Open Dungeons > Solo in the game once so it loads your solo stats.")
         return out
@@ -99,6 +102,7 @@ def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
         })
     out.update({
         "start_level": start, "entry_cost": F.entry_cost(start), "runs_done": runs_done,
+        "runs_known": data.get("daily_runs") is not None,
         "runs_max": F.SOLO_MAX_DAILY_RUNS, "relics_held": data.get("relics"), "relic_check": model.describe(),
         "relic_check_ok": model.matched == model.checked, "entrances": rows,
         "plan_relics": round(sum(st.pick.relics for st in seq)),

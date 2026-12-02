@@ -51,7 +51,7 @@ tr.dg-off td { color:var(--muted); }
   <div class="card">
     <div class="dg-bar"><h2 style="flex:1">Solo dungeons</h2>
       <span class="mut" id="dgread"></span><button class="btn" id="dgdetail">Details: off</button><button class="btn" id="dgrefresh">Refresh</button></div>
-    <p class="sub">Changed gear, pets or upgrades? Open Dungeons &gt; Solo in the game, then press Refresh.</p>
+    <p class="sub" id="dgsub">From the game API, read every 30 minutes. Runs today, relics held and solo logs are not in the API, so the plan assumes all of today's runs are left.</p>
     <div id="dgmsg"></div>
     <div class="dg-lim"><b>Max travel</b>
       <label>from you <input id="dgmaxhere" type="number" min="0" step="500" placeholder="any"> ly</label>
@@ -63,17 +63,17 @@ tr.dg-off td { color:var(--muted); }
   <div class="card"><h2>Open entrances <span class="count" id="dgentsub"></span></h2>
     <p class="sub dg-x">B battle · G gather · C craft · E explore · X boss. Without Power-Up.</p>
     <div id="dgents"></div></div>
-  <div class="card"><h2>Relic tracker <span class="count" id="dgtrsub"></span></h2>
+  <div class="card dg-win" hidden><h2>Relic tracker <span class="count" id="dgtrsub"></span></h2>
     <p class="sub">Relics per day (UTC).</p>
     <div id="dgtrack"></div></div>
-  <div class="card"><h2>Replay <span class="count" id="dgrpsub"></span></h2>
+  <div class="card dg-win" hidden><h2>Replay <span class="count" id="dgrpsub"></span></h2>
     <div class="dg-rp-top"><select id="dgrpsel"><option value="">Loading runs…</option></select>
       <span class="mut" style="font-size:12px">Space play/pause · ← → round · Shift+← → room · PgUp/PgDn level</span></div>
     <div id="dgrp"></div></div>
   <div class="card"><h2>Upgrades <span class="count" id="dgupsub"></span></h2>
     <p class="sub">Extra relics per run.</p>
     <div id="dgsetup"></div><div id="dgups"></div><div id="dgbest" style="margin-top:8px"></div></div>
-  <div class="card"><h2>Checks</h2><div id="dgchecks" class="sub" style="margin:0"></div></div>
+  <div class="card dg-win" hidden><h2>Checks</h2><div id="dgchecks" class="sub" style="margin:0"></div></div>
 </div>
 </template>
 
@@ -119,28 +119,32 @@ async function load(refresh) {
   if (lim.here !== "") q.set("max_here", lim.here);
   if (lim.st !== "") q.set("max_station", lim.st);
   if (picks.length) q.set("pick", picks.join(","));
-  try { V = await api("/api/dungeons" + (q.toString() ? "?" + q : "")); at = Date.now(); render(); if (V.ok && !RP.v && !RP.listed) { RP.listed = true; rpList(); } }
+  try { V = await api("/api/dungeons" + (q.toString() ? "?" + q : "")); at = Date.now(); render(); if (V.ok && !V.api_only && !RP.v && !RP.listed) { RP.listed = true; rpList(); } }
   catch (e) { $("dgmsg").innerHTML = `<div class="empty">Could not reach the dashboard server (${esc(e.message)}).</div>`; }
   finally { busy = false; stamp(); clearTimeout(poll); if (again) load(false); else if (V && V.updating) poll = setTimeout(() => load(false), 3000); }
 }
 $("dgrefresh").onclick = () => load(true);
 
+// Tracker, replays and checks need solo logs, which only a game-window read has: shown only for such reads.
+const WIN_TEXT = "Changed gear, pets or upgrades? Open Dungeons > Solo in the game, then press Refresh.";
 function render() {
   stamp();
+  if (V.ok && !V.api_only) { $("dgsub").textContent = WIN_TEXT; for (const c of document.querySelectorAll(".dg-win")) c.hidden = false; }
   if (!V.ok) {
     $("dgmsg").innerHTML = `<div class="empty">${esc(V.why || "No data yet.")}</div>`;
     for (const id of ["dghead", "dgplan", "dgents", "dgtrack", "dgsetup", "dgups", "dgbest", "dgchecks"]) $(id).innerHTML = "";
     return;
   }
   $("dgmsg").innerHTML = (V.errors || []).map(e => `<div class="warnt">${esc(e)}</div>`).join("");
-  $("dghead").innerHTML = [["Runs today", `${V.runs_done}/${V.runs_max}`], ["Start level", V.start_level],
-    ["Entry cost", short(V.entry_cost) + " credits"], ["Relics held", num(V.relics_held)],
+  $("dghead").innerHTML = [V.runs_known && ["Runs today", `${V.runs_done}/${V.runs_max}`], ["Start level", V.start_level],
+    ["Entry cost", short(V.entry_cost) + " credits"], V.relics_held != null && ["Relics held", num(V.relics_held)],
     ["Today's plan", short(V.plan_relics) + " relics"],
     ["Plan powers", V.plan_powers ? ["obsidian", "ivory", "iron", "onyx"].map(k => short(V.plan_powers[k])).join(" / ") : "–"]]
-    .map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+    .filter(Boolean).map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
 
   const plan = V.plan || [];
-  $("dgplansub").innerHTML = (V.runs_done >= V.runs_max ? "all runs used, reset at midnight UTC"
+  $("dgplansub").innerHTML = (!V.runs_known ? `up to ${V.runs_max} runs` + (plan.length ? ` · next start ${V.start_after_plan}` : "")
+    : V.runs_done >= V.runs_max ? "all runs used, reset at midnight UTC"
     : `${V.runs_max - V.runs_done} left` + (plan.length ? ` · next start ${V.start_after_plan}` : ""))
     + (V.manual ? ` · your picks <button class="btn" id="dgauto" style="padding:1px 8px;font-size:12px">Auto</button>` : "");
   if ($("dgauto")) $("dgauto").onclick = () => { picks = []; savePicks(); load(false); };
@@ -201,7 +205,7 @@ function render() {
   if (box && box.scrollTop !== entsTop) box.scrollTop = entsTop;   // after the height is set, or it snaps to the top
 
   const U = V.upgrades;
-  if (!U) { $("dgupsub").textContent = ""; $("dgsetup").innerHTML = `<div class="empty">Open Dungeons > Setup in the game.</div>`; $("dgups").innerHTML = $("dgbest").innerHTML = ""; }
+  if (!U) { $("dgupsub").textContent = ""; $("dgsetup").innerHTML = `<div class="empty">${V.api_only ? "Your Dungeon Setup is not in the game API data yet." : "Open Dungeons > Setup in the game."}</div>`; $("dgups").innerHTML = $("dgbest").innerHTML = ""; }
   else if (!U.ok) { $("dgsetup").innerHTML = `<div class="empty">${esc(U.why)}</div>`; $("dgups").innerHTML = $("dgbest").innerHTML = ""; }
   else {
     $("dgupsub").textContent = `now ${short(U.per_run)} per run`;

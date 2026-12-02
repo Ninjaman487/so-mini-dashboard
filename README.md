@@ -8,8 +8,7 @@ It never performs any action in game.
 
 1. Download `SO-Mini-Dashboard.exe` from the
    [latest release](https://github.com/Ninjaman487/so-mini-dashboard/releases/latest).
-2. Start Stellar Odyssey.
-3. Double-click `SO-Mini-Dashboard.exe`. The dashboard opens in your browser.
+2. Double-click `SO-Mini-Dashboard.exe`. The dashboard opens in your browser.
 
 Keep the black window open while you use it; close it to stop the dashboard.
 
@@ -28,11 +27,9 @@ and replace the old one. Your saved history is kept.
 - **Resources**: every currency, resource and material, with change per hour and value.
 - **Lab**: every building's queue and finish time.
 - **Market**: best buy and sell price, spread and trend for every resource, from the game API every hour.
-- **Progress** (off for now): net worth, income per hour and the minigame leaderboards. It depends on the in-game
-  Minigames Leaderboard page, since the wave, kill and time details are only read after you open that page in the game.
-  It comes back by setting `GameReader.PROGRESS_TAB = True`.
-- **Dungeons**: the solo dungeon entrances that pay the most relics today, an upgrade what-if,
-  a relic tracker and a replay player. Open **Dungeons > Solo** in the game first.
+- **Progress** (off for now): net worth, income per hour and the minigame leaderboards. Its wave, kill and time
+  details are not in the game API. It comes back by setting `GameReader.PROGRESS_TAB = True`.
+- **Dungeons**: the solo dungeon entrances that pay the most relics today and an upgrade what-if, from the game API.
 - **Squad Bonuses**: what every squadron gives its members, by source.
 
 ## Data sources
@@ -41,12 +38,18 @@ The dashboard works the same whether you play in the Steam app or in a browser:
 
 - **Game API (app or browser):** with your personal key, the official read-only Steam API every 30 minutes:
   your account (resources, lab queue, skills, pets), solo dungeon entrances (with which ones you ran, where you
-  are, your stations and wallet), market prices, the minigame rankings and your squadron.
-- **Game window (Steam app only):** the Dungeons tab and the minigame leaderboards also read the app's own window,
-  without requests to the game server, for what the API does not have: solo dungeon runs today, relics held, recent
-  clears, dungeon logs and replays, and leaderboard wave and kill details. The last read is kept, so the Dungeons tab
-  still plans when you play in a browser. Your resources, lab and skills come only from the API, so they update every 30 minutes.
-  The API's lab queue does not say which building each queue belongs to, so the Lab tab lists them as Lab queue 1, 2, ...
+  are, your stations and wallet), your Dungeon Setup and solo stats, market prices, the minigame rankings and your squadron.
+
+The dashboard never connects to the game window (the Steam app's DevTools port) and never reads it; the game API is
+its only source of game data. That costs what only the game window has:
+
+- live updates: your resources, lab and skills update every 30 minutes, with each API read;
+- solo dungeon runs today and relics held (the plan assumes all of today's runs are left);
+- recent clears: the start level is worked out from your highest clear instead;
+- solo dungeon logs, so no relic tracker, replay player or formula checks;
+- the minigame leaderboards' wave, kill and time details (the API rankings give score and rank only).
+
+The API's lab queue does not say which building each queue belongs to, so the Lab tab lists them as Lab queue 1, 2, ...
 
 To add your key: in the game open **Profile > API Key > Generate**, then in the dashboard press **API**, paste it and
 press **Save key**. It reads the Steam game's API (steamapi.stellarodyssey.app), so use the key from your Steam account.
