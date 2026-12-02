@@ -106,16 +106,28 @@ def from_api(api, routes: dict) -> dict:
     return {"ranks": ranks, "stations": stations}
 
 
+def add_members(data: dict, rows) -> None:
+    """Merge member counts (and the live squadron list they come with) into a read."""
+    rows = [q for q in rows or [] if isinstance(q, dict) and q.get("name")]
+    if not rows:
+        return
+    have = {q["name"]: q for q in data.get("list") or []}
+    for q in rows:
+        have.setdefault(q["name"], {"name": q["name"]}).update(members=q.get("members"), max_members=q.get("max_members"))
+    live = {q["name"] for q in rows}
+    data["list"] = [q for q in have.values() if q["name"] in live]
+
+
 def to_shared(data: dict) -> list[dict]:
-    """Per listed squadron only: name, member counts, parked stations and bonus building levels."""
-    return [{"name": r["name"], "members": r["members"], "max_members": r["max_members"], "stations": r["stations"],
+    """Per listed squadron only: name, parked stations and bonus building levels (no member counts)."""
+    return [{"name": r["name"], "stations": r["stations"],
              "levels": {k: v for k, v in r["levels"].items() if k in SHARED_LEVELS}}
             for r in build(dict(data, own=None))["squads"] if r["listed"]]
 
 
 def from_shared(doc: dict) -> dict:
     sq = [q for q in doc.get("squads") or [] if isinstance(q, dict) and q.get("name")]
-    return {"list": [{"name": q["name"], "members": q.get("members"), "max_members": q.get("max_members"),
+    return {"list": [{"name": q["name"],    # member counts are not shown
                       "buildings": [{"name": k, "level": v} for k, v in (q.get("levels") or {}).items()]} for q in sq],
             "profiles": {q["name"]: {"stations": q.get("stations")} for q in sq},
             "stations": [], "ranks": {}, "shared_at": doc["generated_at"]}
@@ -302,9 +314,12 @@ def _json(obj, code=200):
 class SquadsAddon(Addon):
     name = "squads"
 
-    def __init__(self, carry_over: tuple | None = None):
-        """``carry_over``: (last read, history) files from an older copy of this tab, brought in once."""
+    def __init__(self, carry_over: tuple | None = None, members=None):
+        """``carry_over``: (last read, history) files from an older copy of this tab, brought in once.
+        ``members``: optional ``f(reader) -> [{name, members, max_members}]`` with member counts;
+        no member counts are shown."""
         self.carry_over = carry_over
+        self.members = members
         self.lock = threading.Lock()
         self.data = None
         self.error = None
@@ -340,6 +355,15 @@ class SquadsAddon(Addon):
                 pass
 
     def _read(self):
+        data = self._read_api()
+        if self.members:
+            try:
+                add_members(data, self.members(self.reader))
+            except Exception as exc:  # noqa: BLE001 - member counts are optional
+                data.setdefault("errors", []).append(f"Member counts not read: {exc}")
+        return data
+
+    def _read_api(self):
         """Game API: squadron rankings, parked stations and /user once a day, plus the shared list."""
         api = getattr(self.reader, "api", None)
         if not api or not api.key:
