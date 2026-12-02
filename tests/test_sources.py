@@ -97,3 +97,70 @@ def test_api_level_0_lab_is_built():
 def test_progress_tab_is_off():
     from stellar_dashboard.game import GameReader
     assert GameReader.PROGRESS_TAB is False
+
+
+def _lab(name, level, timer=45, inputs=("gold",), min_timer=None):
+    b = {"building": name, "level": level, "timer": timer, "currency_use": list(inputs), "material_use": []}
+    if min_timer is not None:
+        b["min_timer"] = min_timer
+    return b
+
+
+def _q(timer, started, total=100):
+    return {"timer": timer, "total": total, "done": 0, "started": started}
+
+
+def test_queue_timer_shortens_with_level_down_to_the_minimum():
+    from stellar_dashboard.sources import queue_timer
+    assert queue_timer(_lab("A", 30)) == 42
+    assert abs(queue_timer(_lab("B", 332, min_timer=5)) - 11.8) < 1e-9
+    assert queue_timer(_lab("C", 250, timer=30)) == 5
+    assert queue_timer(_lab("D", 400, timer=30)) == 5
+
+
+def test_lab_queue_placed_on_the_only_building_with_its_timer():
+    from stellar_dashboard.sources import lab_rows_from_api
+    user = {"laboratory": [_lab("Foundry", 30), _lab("Circuit", 250, timer=30)],
+            "labqueue": [_q(5, 1_000_000)]}
+    rows = {r["name"]: r for r in lab_rows_from_api(user, 1_000_000 + 60_000)}
+    assert set(rows) == {"Foundry", "Circuit"}
+    assert rows["Circuit"]["queued"] and not rows["Circuit"].get("guessed")
+    assert not rows["Foundry"]["queued"] and not rows["Foundry"].get("unknown")
+
+
+def test_lab_group_all_busy_gets_one_queue_each_in_start_order():
+    from stellar_dashboard.sources import lab_rows_from_api
+    user = {"laboratory": [_lab("A", 300, min_timer=5), _lab("B", 300, min_timer=5), _lab("Foundry", 30)],
+            "labqueue": [_q(15, 2_000_000, total=7), _q(15, 1_000_000, total=9)]}
+    rows = {r["name"]: r for r in lab_rows_from_api(user, 1_000_000)}
+    assert rows["A"]["queued"] and rows["A"]["guessed"] and rows["A"]["total"] == 9
+    assert rows["B"]["queued"] and rows["B"]["guessed"] and rows["B"]["total"] == 7
+    assert not rows["Foundry"]["queued"] and not rows["Foundry"].get("unknown")
+    assert not any(n.startswith("Lab queue") for n in rows)
+
+
+def test_lab_group_partly_busy_is_unknown_and_keeps_its_queues():
+    from stellar_dashboard.sources import lab_rows_from_api
+    user = {"laboratory": [_lab("A", 300), _lab("B", 300), _lab("Foundry", 30)],
+            "labqueue": [_q(15, 1_000_000)]}
+    rows = {r["name"]: r for r in lab_rows_from_api(user, 1_000_000)}
+    assert rows["A"]["unknown"] and rows["B"]["unknown"] and not rows["A"]["queued"]
+    assert rows["Lab queue 1"]["queued"]
+    assert not rows["Foundry"].get("unknown")
+
+
+def test_lab_queue_matching_no_timer_leaves_unqueued_buildings_unknown():
+    from stellar_dashboard.sources import lab_rows_from_api
+    user = {"laboratory": [_lab("Foundry", 30), _lab("Circuit", 250, timer=30)],
+            "labqueue": [_q(5, 1_000_000), _q(17, 1_000_500)]}
+    rows = {r["name"]: r for r in lab_rows_from_api(user, 1_000_000)}
+    assert rows["Circuit"]["queued"] and rows["Lab queue 1"]["queued"]
+    assert rows["Foundry"]["unknown"]
+
+
+def test_lab_building_without_inputs_is_not_given_a_queue():
+    from stellar_dashboard.sources import lab_rows_from_api
+    user = {"laboratory": [_lab("Empty", 0, timer=30, inputs=()), _lab("Fuel", 0, timer=30)],
+            "labqueue": [_q(30, 1_000_000)]}
+    rows = {r["name"]: r for r in lab_rows_from_api(user, 1_000_000)}
+    assert rows["Fuel"]["queued"] and not rows["Empty"]["queued"]

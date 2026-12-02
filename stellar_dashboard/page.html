@@ -442,13 +442,15 @@ function labRowsNow() {
 const pbar = r => `<div class="bar"><i style="width:${Math.round(100*Math.max(0,Math.min(1,r.progress||0)))}%"></i></div>`;
 function labTable(rows, wide) {
   if (!rows.length) return `<div class="empty">None.</div>`;
+  const nm = r => esc(r.name) + (r.guessed ? ' <span class="mut" title="These buildings share one queue time, so which of them runs which queue is a guess">≈</span>' : "")
+    + (r.unknown ? ' <span class="mut" title="The game API does not say which of the buildings with this queue time are running">?</span>' : "");
   const line = r => {
     const state = r.queued ? pbar(r) : r.unknown ? '<span class="mut">–</span>' : r.built ? '<span class="warnt">idle</span>' : '<span class="mut">not built</span>';
     const left = r.queued ? (r.remaining_s > 0 ? dur(r.remaining_s) : '<span class="pos">done</span>') : "";
     const fin = r.queued && r.finish_ms ? esc(clock(r.finish_ms)) + (overnight(r.finish_ms) ? ' <span title="Finishes overnight">🌙</span>' : "") : "";
     return wide
-      ? `<tr><td>${esc(r.name)}</td><td class="n">${r.level ?? "–"}</td><td>${state}</td><td class="n">${r.queued ? `${short(r.claimed)} / ${short(r.total)}` : ""}</td><td class="n">${left}</td><td>${fin}</td><td class="n">${r.queued ? "x" + esc(r.multiplier) : ""}</td></tr>`
-      : `<tr><td>${esc(r.name)}</td><td>${state}</td><td class="n">${left}</td><td>${fin}</td></tr>`;
+      ? `<tr><td>${nm(r)}</td><td class="n">${r.level ?? "–"}</td><td>${state}</td><td class="n">${r.queued ? `${short(r.claimed)} / ${short(r.total)}` : ""}</td><td class="n">${left}</td><td>${fin}</td><td class="n">${r.queued ? "x" + esc(r.multiplier) : ""}</td></tr>`
+      : `<tr><td>${nm(r)}</td><td>${state}</td><td class="n">${left}</td><td>${fin}</td></tr>`;
   };
   const head = wide ? `<tr><th>Building</th><th class="n">Level</th><th>Progress</th><th class="n">Done</th><th class="n">Time left</th><th>Finishes</th><th class="n">Speed</th></tr>`
                     : `<tr><th>Building</th><th>Progress</th><th class="n">Left</th><th>Finishes</th></tr>`;
