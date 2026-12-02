@@ -104,7 +104,7 @@ def test_dungeons_take_api_entrances_and_only_stats_from_the_window(monkeypatch,
         def fresh(self, age):
             return None
     a = D.DungeonsAddon()
-    a.reader = type("Rd", (), {"api": api, "capture": None})()
+    a.reader = type("Rd", (), {"api": api, "capture": None, "CDP": True})()
     a.feed, a.saved, a.replays = Feed(), tmp_path / "last.json", type("Rp", (), {"add_raw": lambda self, x: 0})()
     data = a._read()
     e = data["dungeons"][0]

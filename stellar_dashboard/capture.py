@@ -106,3 +106,22 @@ class Capture(threading.Thread):
                 ws.close()
             except Exception:  # noqa: BLE001
                 pass
+
+
+class NoCapture:
+    """Stands in for Capture where the game window is never read: keeps nothing, finds nothing."""
+
+    def start(self):
+        pass
+
+    def put(self, url: str, body, at: float | None = None):
+        pass
+
+    def find(self, prefix: str, exact: bool = False) -> list:
+        return []
+
+    def get(self, path: str):
+        return None, None
+
+    def newest(self, prefixes) -> float:
+        return 0.0

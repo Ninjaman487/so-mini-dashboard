@@ -7,7 +7,7 @@ from collections import deque
 
 from . import cdp as cdplib
 from .api import RANKINGS_EVERY, GameAPI, market_rows, minigame_rankings, ranking_board
-from .capture import API_BASE, Capture
+from .capture import API_BASE, Capture, NoCapture
 from .history import History
 from .sources import lab_rows_from_api, pick, state_from_user
 
@@ -120,9 +120,11 @@ def lab_rows(lab: dict, now_ms: float) -> list[dict]:
 class GameReader(threading.Thread):
     """Reads your account from the game API in the background and keeps the latest data.
 
-    The public dashboard does not read the game window for account data. ``LIVE_WINDOW = True``
-    adds a live read of the Steam app's window, preferred over the API when it answers."""
+    The public dashboard uses only the game API. ``CDP = True`` lets it connect to the Steam
+    app's DevTools port; ``LIVE_WINDOW = True`` then adds a live read of the game window, preferred over the API."""
 
+    # The public build never connects to the game window's DevTools port: no window reads, no network capture.
+    CDP = False
     LIVE_WINDOW = False
     # The Progress tab (net worth, income per hour, minigame leaderboards) is off in the public build for now.
     # Its leaderboards depend on the in-game Minigames Leaderboard page: wave, kill and time details are only
@@ -147,13 +149,15 @@ class GameReader(threading.Thread):
         self.slow = False                         # set by an add-on: read less often
         self.saved = History(data_dir) if data_dir else None
         self.leaderboards: dict = {}
-        self.capture = Capture(port, user_data)
+        self.capture = Capture(port, user_data) if self.CDP else NoCapture()
         self.api = GameAPI(data_dir) if data_dir else None
         self._api_cache = (None, None)
         self.stop = threading.Event()
 
     # -- connection
     def _connect(self):
+        if not self.CDP:
+            raise cdplib.CDPError("This build does not read the game window")
         self.port = cdplib.find_port(self.user_data, self.port_arg)
         if not self.port:
             raise cdplib.CDPError("Stellar Odyssey is not running (no DevTools port found)")
@@ -202,15 +206,20 @@ class GameReader(threading.Thread):
         out["lab_rows"] = lab_rows_from_api(user, now * 1000)
         return out
 
+    @property
+    def live_window(self) -> bool:
+        return bool(self.CDP and self.LIVE_WINDOW)
+
     def run(self):
-        self.capture.start()
+        if self.CDP:
+            self.capture.start()
         if self.api:
             self.api.start()
         last_hist = 0.0
         while not self.stop.is_set():
             t0 = time.time()
             try:
-                window = self._window_state(t0) if self.LIVE_WINDOW else None
+                window = self._window_state(t0) if self.live_window else None
                 state = pick(window, self._api_state(t0))
                 if not state.get("ok") and not window:
                     state["why"] = (("Waiting for the first game API read." if self.api.state().get("set")
@@ -323,7 +332,7 @@ class GameReader(threading.Thread):
                 income[k] = r * price
         out = {"game": data, "market": {"rows": market, "enabled": self.market_enabled, "list": mlist},
                "rates": rates, "income": income, "leaderboards": boards,
-               "api": self.api.state() if self.api else None, "live_window": self.LIVE_WINDOW,
+               "api": self.api.state() if self.api else None, "live_window": self.live_window, "cdp": self.CDP,
                "progress_tab": self.PROGRESS_TAB}
         if self.saved:
             out["skills"] = self.saved.skill_view(data.get("timers") or {})
