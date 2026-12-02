@@ -28,7 +28,9 @@ and replace the old one. Your saved history is kept.
 - **Resources**: every currency, resource and material, with change per hour and value.
 - **Lab**: every building's queue and finish time.
 - **Market**: best buy and sell price, spread and trend for every resource, from the game API every hour.
-- **Progress**: net worth, income per hour, and the minigame leaderboards you open in the game.
+- **Progress** (off for now): net worth, income per hour and the minigame leaderboards. It depends on the in-game
+  Minigames Leaderboard page, since the wave, kill and time details are only read after you open that page in the game.
+  It comes back by setting `GameReader.PROGRESS_TAB = True`.
 - **Dungeons**: the solo dungeon entrances that pay the most relics today, an upgrade what-if,
   a relic tracker and a replay player. Open **Dungeons > Solo** in the game first.
 - **Squad Bonuses**: what every squadron gives its members, by source.

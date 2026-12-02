@@ -123,3 +123,8 @@ def test_api_lab_queue_items_without_building_get_numbered():
 def test_public_reader_does_not_read_the_game_window():
     from stellar_dashboard.game import GameReader
     assert GameReader.LIVE_WINDOW is False
+
+
+def test_progress_tab_is_off_in_the_public_build():
+    from stellar_dashboard.game import GameReader
+    assert GameReader.PROGRESS_TAB is False

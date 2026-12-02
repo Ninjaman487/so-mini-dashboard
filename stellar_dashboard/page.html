@@ -137,7 +137,7 @@ body.compact header { gap:8px; margin-bottom:8px; }
       <button data-tab="resources" aria-pressed="false">Resources</button>
       <button data-tab="lab" aria-pressed="false">Lab</button>
       <button data-tab="market" aria-pressed="false">Market</button>
-      <button data-tab="progress" aria-pressed="false">Progress</button>
+      <button data-tab="progress" aria-pressed="false" id="progtab" hidden>Progress</button><!-- off in the public build: needs the in-game Minigames Leaderboard page; see GameReader.PROGRESS_TAB -->
     </div>
 
     <section data-view="overview">
@@ -634,6 +634,8 @@ function renderConn() {
 
 async function tick() {
   try { S = await api("/api/state"); } catch { $("conn").innerHTML = `<span class="dot bad"></span><span>Dashboard server stopped</span>`; return; }
+  $("progtab").hidden = !S.progress_tab;
+  if (!S.progress_tab && tab === "progress") showTab("overview");
   renderConn(); renderSources(); renderNeeds(); renderResources(); renderLab(); renderMarket(); renderSkills(); renderAccount();
   if (tab === "progress") renderProgress();
   for (const f of hooks.tick) f(S);
