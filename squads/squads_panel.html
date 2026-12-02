@@ -94,7 +94,8 @@ const dl = (r, k) => r.levels[k] == null ? "?" : num(r.levels[k]);
 // The same goes for resources and credits (Amplifier + stations) and battle and gather XP (Trainer + stations).
 const DCOLS = new Set(["dung", "cxp", "cft", "cred", "gxp"]);
 const MERGED = {craft: "Crafting XP & Craftron", res: "Resources & Credits", bxp: "Battle & Gather XP"};
-const cols = () => COLS.filter(c => V.dungeons || !DCOLS.has(c[0]))
+const hasMem = () => V.squads.some(r => r.members != null);   // member counts only where an add-on read adds them
+const cols = () => COLS.filter(c => (V.dungeons || !DCOLS.has(c[0])) && (c[0] !== "mem" || hasMem()))
   .map(c => !V.dungeons && MERGED[c[0]] ? [c[0], MERGED[c[0]], c[2], true] : c);
 const COLS = [
   ["name", "Squadron", r => r.name.toLowerCase(), false],
@@ -173,7 +174,7 @@ function table() {
   const body = rows.map(r => {
     const tr = `<tr class="sq-row${r.own ? " sq-own" : ""}${r.listed ? "" : " sq-gone"}" data-n="${esc(r.name)}">
       <td>${esc(r.name)}${r.listed ? "" : '<span class="sq-tag" title="Not in the game\'s squadron list: disbanded, or its last member left. Still named by the rankings or a parked station.">gone</span>'}</td>
-      <td class="n">${r.members == null ? '<span class="unk">?</span>' : num(r.members) + (r.max_members ? "/" + r.max_members : "")}</td>
+      ${hasMem() ? `<td class="n">${r.members == null ? '<span class="unk">?</span>' : num(r.members) + (r.max_members ? "/" + r.max_members : "")}</td>` : ""}
       <td class="n">${num(r.stations)}</td><td class="n">${lvl(r, "Amplifier")}</td><td class="n">${lvl(r, "Trainer")}</td>
       <td class="n">${lvl(r, "Barracks")}</td><td class="n">${lvl(r, "Forge")}</td>
       ${V.dungeons ? `<td class="n" title="Obsidian Bastion / Ivory Caves / Iron Graveyard / Onyx Horizon">${dl(r, "Obsidian Bastion")}/${dl(r, "Ivory Caves")}/${dl(r, "Iron Graveyard")}/${dl(r, "Onyx Horizon")}</td>` : ""}

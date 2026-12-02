@@ -164,3 +164,15 @@ def test_addon_reads_only_the_game_api(tmp_path):
     reader.api = api
     beta = next(r for r in build(a._read())["squads"] if r["name"] == "Beta")
     assert beta["own"] and beta["stations"] == 1 and beta["total"]["resources"] == 45
+
+
+def test_member_counts_only_from_an_addon_reader():
+    from squads.squads import add_members, from_shared, to_shared
+    data = {"list": [{"name": "Alpha", "members": 8, "max_members": 8}], "stations": [], "ranks": {}}
+    shared = to_shared(data)
+    assert "members" not in shared[0]
+    assert all(r["members"] is None for r in build(from_shared({"generated_at": 1, "squads": shared}))["squads"])
+    d = {"ranks": {"squadronamplifier": [{"squadron": "Alpha", "value": 3}, {"squadron": "Old", "value": 1}]}}
+    add_members(d, [{"name": "Alpha", "members": 5, "max_members": 8}])
+    rows = {r["name"]: r for r in build(d)["squads"]}
+    assert rows["Alpha"]["members"] == 5 and rows["Alpha"]["listed"] and not rows["Old"]["listed"]
