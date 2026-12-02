@@ -119,15 +119,16 @@ def add_members(data: dict, rows) -> None:
 
 
 def to_shared(data: dict) -> list[dict]:
-    """Per listed squadron only: name, parked stations and bonus building levels (no member counts)."""
-    return [{"name": r["name"], "stations": r["stations"],
+    """Per listed squadron only: name, member counts, parked stations and bonus building levels.
+    No member-level data (names, leaders, per-player rows)."""
+    return [{"name": r["name"], "members": r["members"], "max_members": r["max_members"], "stations": r["stations"],
              "levels": {k: v for k, v in r["levels"].items() if k in SHARED_LEVELS}}
             for r in build(dict(data, own=None))["squads"] if r["listed"]]
 
 
 def from_shared(doc: dict) -> dict:
     sq = [q for q in doc.get("squads") or [] if isinstance(q, dict) and q.get("name")]
-    return {"list": [{"name": q["name"],    # member counts are not shown in the public dashboard
+    return {"list": [{"name": q["name"], "members": q.get("members"), "max_members": q.get("max_members"),
                       "buildings": [{"name": k, "level": v} for k, v in (q.get("levels") or {}).items()]} for q in sq],
             "profiles": {q["name"]: {"stations": q.get("stations")} for q in sq},
             "stations": [], "ranks": {}, "shared_at": doc["generated_at"]}
@@ -316,8 +317,8 @@ class SquadsAddon(Addon):
 
     def __init__(self, carry_over: tuple | None = None, members=None):
         """``carry_over``: (last read, history) files from an older copy of this tab, brought in once.
-        ``members``: optional ``f(reader) -> [{name, members, max_members}]`` that an add-on supplies;
-        the public dashboard shows no member counts."""
+        ``members``: optional ``f(reader) -> [{name, members, max_members}]`` that an add-on supplies
+        (fresher than the shared list's counts)."""
         self.carry_over = carry_over
         self.members = members
         self.lock = threading.Lock()
