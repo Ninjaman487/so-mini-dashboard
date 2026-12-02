@@ -124,6 +124,11 @@ class GameReader(threading.Thread):
     adds a live read of the Steam app's window, preferred over the API when it answers."""
 
     LIVE_WINDOW = False
+    # The Progress tab (net worth, income per hour, minigame leaderboards) is off for now.
+    # Its leaderboards depend on the in-game Minigames Leaderboard page: wave, kill and time details are only
+    # captured from the game window after you open that page in the game (the API rankings give score and rank only).
+    # PROGRESS_TAB = True turns it back on and also restarts the leaderboard reads below.
+    PROGRESS_TAB = False
 
     def __init__(self, *, port: int | None = None, user_data: str | None = None, interval: float = 5.0,
                  market_enabled: bool = True, data_dir=None):
@@ -222,7 +227,8 @@ class GameReader(threading.Thread):
                     self.data = state
                 if state.get("ok") and self.market_enabled:
                     self._market_step(self.session if state.get("source") == "window" else None, t0)
-                self._board_step(self.session if state.get("source") == "window" else None, t0)
+                if self.PROGRESS_TAB:
+                    self._board_step(self.session if state.get("source") == "window" else None, t0)
                 if state.get("ok") and self.saved:
                     self.saved.maybe_record_skills(state.get("timers") or {})
                     total, by = self.worth(state)
@@ -317,7 +323,8 @@ class GameReader(threading.Thread):
                 income[k] = r * price
         out = {"game": data, "market": {"rows": market, "enabled": self.market_enabled, "list": mlist},
                "rates": rates, "income": income, "leaderboards": boards,
-               "api": self.api.state() if self.api else None, "live_window": self.LIVE_WINDOW}
+               "api": self.api.state() if self.api else None, "live_window": self.LIVE_WINDOW,
+               "progress_tab": self.PROGRESS_TAB}
         if self.saved:
             out["skills"] = self.saved.skill_view(data.get("timers") or {})
             out["trends"] = self.saved.price_trends()
