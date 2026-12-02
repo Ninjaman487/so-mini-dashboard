@@ -54,7 +54,12 @@ def lab_rows_from_api(user: dict, now_ms: float) -> list[dict]:
         q = by_building.get(ident) or by_building.get(str(name))
         seen.add(id(q))
         rows.append(_lab_row(ident, name, b.get("level"), q, now_ms))
-    for i, q in enumerate((q for q in queue if id(q) not in seen), 1):
+    loose = [q for q in queue if id(q) not in seen]
+    if loose:       # queues we can't place on a building: we can't tell which unqueued buildings are idle
+        for r in rows:
+            if not r["queued"]:
+                r["unknown"] = True
+    for i, q in enumerate(loose, 1):
         name = str(q["building"]) if q.get("building") else f"Lab queue {i}"   # the API's queue items name no building
         rows.append(_lab_row(name, name, None, q, now_ms))
     rows.sort(key=lambda r: (not r["queued"], not r.get("built", True), r.get("remaining_s") or 0, r["name"]))
@@ -63,7 +68,7 @@ def lab_rows_from_api(user: dict, now_ms: float) -> list[dict]:
 
 def _lab_row(ident, name, level, q, now_ms):
     row = {"id": ident, "name": name, "level": level, "kind": "lab", "queued": bool(q),
-           "built": not (isinstance(level, (int, float)) and level <= 0), "approx": True}
+           "built": True, "approx": True}   # the API has no built flag; level 0 is a built lab with no upgrades
     if q:
         try:
             tick_ms = float(q["timer"]) * 1000

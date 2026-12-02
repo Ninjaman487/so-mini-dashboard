@@ -85,6 +85,13 @@ def test_api_lab_queue_items_without_building_get_numbered():
             "labqueue": [{"timer": 15, "total": 100, "done": 0, "started": 1_000_000}]}
     rows = lab_rows_from_api(user, 1_000_000 + 60_000)
     assert [r["name"] for r in rows] == ["Lab queue 1", "Foundry"] and rows[0]["queued"]
+    assert rows[1]["unknown"] and rows[1]["built"]
+
+
+def test_api_level_0_lab_is_built():
+    from stellar_dashboard.sources import lab_rows_from_api
+    rows = lab_rows_from_api({"laboratory": [{"building": "Fuel Lab", "level": 0}], "labqueue": []}, 0)
+    assert rows[0]["built"] and not rows[0].get("unknown")
 
 
 def test_progress_tab_is_off():
