@@ -315,7 +315,7 @@ function needTiles() {
         done ? "Queue finished" : (r.finish_ms ? "Finishes " + clock(r.finish_ms) + (overnight(r.finish_ms) ? " 🌙" : "") : ""),
         done, r.remaining_s * 1000, done ? `${r.name} lab queue finished` : null);
   }
-  const idle = rows.filter(r => !r.queued && r.built);
+  const idle = rows.filter(r => !r.queued && r.built && !r.unknown);
   if (idle.length) add("lab:idle", "Idle lab buildings", String(idle.length), idle.map(r => r.name).join(", "), true, 0, null);
   for (const [k, label] of [["battle", "Battling"], ["gather", "Gathering"]]) {
     const t = T[k]; if (!t) continue;
@@ -443,7 +443,7 @@ const pbar = r => `<div class="bar"><i style="width:${Math.round(100*Math.max(0,
 function labTable(rows, wide) {
   if (!rows.length) return `<div class="empty">None.</div>`;
   const line = r => {
-    const state = r.queued ? pbar(r) : r.built ? '<span class="warnt">idle</span>' : '<span class="mut">not built</span>';
+    const state = r.queued ? pbar(r) : r.unknown ? '<span class="mut">–</span>' : r.built ? '<span class="warnt">idle</span>' : '<span class="mut">not built</span>';
     const left = r.queued ? (r.remaining_s > 0 ? dur(r.remaining_s) : '<span class="pos">done</span>') : "";
     const fin = r.queued && r.finish_ms ? esc(clock(r.finish_ms)) + (overnight(r.finish_ms) ? ' <span title="Finishes overnight">🌙</span>' : "") : "";
     return wide
@@ -454,7 +454,7 @@ function labTable(rows, wide) {
                     : `<tr><th>Building</th><th>Progress</th><th class="n">Left</th><th>Finishes</th></tr>`;
   return `<table>${head}${rows.map(line).join("")}</table>`;
 }
-function labCount(rows) { const q = rows.filter(r => r.queued).length, i = rows.filter(r => !r.queued && r.built).length, nb = rows.filter(r => !r.built).length;
+function labCount(rows) { const q = rows.filter(r => r.queued).length, i = rows.filter(r => !r.queued && r.built && !r.unknown).length, nb = rows.filter(r => !r.built).length;
   return [`${q} running`, i ? `${i} idle` : "", nb ? `${nb} not built` : ""].filter(Boolean).join(", "); }
 function renderLab() {
   const rows = labRowsNow();
@@ -464,7 +464,7 @@ function renderLab() {
   $("basetable").innerHTML = labTable(base, true);
   $("labtable").innerHTML = labTable(lab, true);
   $("labsub").textContent = labCount(rows);
-  const running = rows.filter(r => r.queued), idle = rows.filter(r => !r.queued && r.built);
+  const running = rows.filter(r => r.queued), idle = rows.filter(r => !r.queued && r.built && !r.unknown);
   $("labmini").innerHTML = (running.length ? labTable(running, false) : `<div class="empty">No queues running.</div>`)
     + (idle.length ? `<p class="note"><span class="warnt">Idle:</span> ${idle.map(r => esc(r.name)).join(", ")}</p>` : "");
   for (const r of rows) if (r.queued && r.remaining_s <= 0 && r.finish_ms) alertOnce(`lab:${r.id}:${r.finish_ms}`, "Lab queue finished", `${r.name} is done.`);

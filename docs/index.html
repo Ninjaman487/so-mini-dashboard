@@ -40,24 +40,24 @@ a { color:var(--accent); }
 
   <div class="card safe">
     <strong>Read-only.</strong> It never buys, sells, queues, claims, cancels or sends input to the game.
-    It serves one page on <code>127.0.0.1</code> only, and uses the game's own sign-in without copying any password or cookie out.
+    It serves one page on <code>127.0.0.1</code> only and reads the official game API with your personal API key, which stays encrypted on your computer.
   </div>
 
   <h2>What it shows</h2>
   <ul>
-    <li><strong>Resources:</strong> every currency and material, change per hour, and value at the best market buy order.</li>
-    <li><strong>Lab:</strong> each lab and base building, queue progress and finish time in your local time, with optional desktop alerts.</li>
-    <li><strong>Market:</strong> best buy and sell order, spread and depth for each resource.</li>
+    <li><strong>Resources:</strong> every currency and material, change per hour, and value at the best market buy price.</li>
+    <li><strong>Lab:</strong> each lab building and its running queues, with finish times in your local time and optional desktop alerts.</li>
+    <li><strong>Market:</strong> best buy and sell price, spread and trend for each resource, updated hourly.</li>
     <li><strong>Dungeons:</strong> which solo dungeon entrances pay the most relics today, with coordinates, distances and an upgrade what-if.</li>
-    <li><strong>Progress:</strong> net worth over time, income per hour, skill XP rates, and the weekly minigame leaderboards with your entry.</li>
+    <li><strong>Squad Bonuses:</strong> each squadron's bonus buildings and parked stations.</li>
   </ul>
 
   <h2>Run it</h2>
   <div class="card">
     <ol style="margin:0;padding-left:20px">
       <li>Download <code>SO-Mini-Dashboard.exe</code> from the latest release.</li>
-      <li>Start Stellar Odyssey.</li>
       <li>Double-click the exe. The dashboard opens in your browser. Close its window to stop it.</li>
+      <li>In the game open <strong>Profile &gt; API Key &gt; Generate</strong>, then in the dashboard press <strong>API</strong>, paste the key and press <strong>Save key</strong>. It works whether you play in the Steam app or a browser.</li>
     </ol>
     <p style="margin:10px 0 0">If Windows says "Windows protected your PC", click <strong>More info</strong>, then <strong>Run anyway</strong> (the file is not code-signed). A green <strong>Update available</strong> badge appears next to the version when a newer release is out.</p>
   </div>
