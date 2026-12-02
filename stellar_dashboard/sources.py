@@ -41,24 +41,77 @@ def _skill(levels: dict, word: str) -> dict:
     return {}
 
 
+MIN_QUEUE_SECONDS = 5      # the game's shortest lab tick (buildingMinQueueTime)
+TIMER_TOLERANCE = 0.05     # seconds; queue timers are stored rounded
+
+
+def queue_timer(b: dict) -> float | None:
+    """A lab building's tick in seconds: its timer less 0.1 s per level, never below the minimum."""
+    timer, level = _num(b.get("timer")), _num(b.get("level")) or 0
+    if timer is None:
+        return None
+    return max(_num(b.get("min_timer")) or MIN_QUEUE_SECONDS, timer - 0.1 * level)
+
+
+def _queueable(b: dict) -> bool:
+    """Whether a building takes inputs, so it can run a queue (unknown fields count as yes)."""
+    if "currency_use" not in b and "material_use" not in b:
+        return True
+    return bool(b.get("currency_use") or b.get("material_use"))
+
+
 def lab_rows_from_api(user: dict, now_ms: float) -> list[dict]:
-    """Lab rows from /user ``laboratory`` and ``labqueue``. Finish times are approximate (no claim times)."""
+    """Lab rows from /user ``laboratory`` and ``labqueue``. Finish times are approximate (no claim times).
+
+    The API's queue items name no building, so each one is placed by its timer: a building's tick
+    shortens with its level, and buildings with the same tick form one group. A group with as many
+    queue items as buildings is all busy, one with none is all idle, and one in between is unknown.
+    """
     queue = [q for q in user.get("labqueue") or [] if isinstance(q, dict)]
-    by_building = {str(q.get("building")): q for q in queue}
-    rows, seen = [], set()
+    by_building = {str(q.get("building")): q for q in queue if q.get("building")}
+    rows, seen, groups = [], set(), []
     for b in user.get("laboratory") or []:
         if not isinstance(b, dict):
             continue
         name = b.get("building") or b.get("name") or b.get("type") or "?"
         ident = str(b.get("_id") or b.get("id") or name)
         q = by_building.get(ident) or by_building.get(str(name))
-        seen.add(id(q))
-        rows.append(_lab_row(ident, name, b.get("level"), q, now_ms))
-    loose = [q for q in queue if id(q) not in seen]
-    if loose:       # queues we can't place on a building: we can't tell which unqueued buildings are idle
-        for r in rows:
+        if q is not None:
+            seen.add(id(q))
+        row = _lab_row(ident, name, b.get("level"), q, now_ms)
+        rows.append(row)
+        tick = queue_timer(b)
+        if q is None and tick is not None and _queueable(b):
+            g = next((g for g in groups if abs(g["tick"] - tick) <= TIMER_TOLERANCE), None)
+            if g is None:
+                groups.append(g := {"tick": tick, "rows": [], "items": []})
+            g["rows"].append(row)
+    loose = []
+    for q in sorted((q for q in queue if id(q) not in seen), key=lambda q: _num(q.get("started")) or 0):
+        g = next((g for g in groups if _num(q.get("timer")) is not None
+                  and abs(g["tick"] - float(q["timer"])) <= TIMER_TOLERANCE), None)
+        (g["items"] if g else loose).append(q)
+    for g in groups:
+        n, k = len(g["items"]), len(g["rows"])
+        if n == 0:
+            continue
+        if n < k:                       # some of these are busy, but not which
+            for r in g["rows"]:
+                r["unknown"] = True
+            loose.extend(g["items"])
+            continue
+        for r, q in zip(g["rows"], g["items"]):   # all busy: one queue each, in start order
+            r.update(_lab_row(r["id"], r["name"], r["level"], q, now_ms))
+            if k > 1:
+                r["guessed"] = True     # which of these identical buildings runs which queue is a guess
+        loose.extend(g["items"][k:])
+    if any(not q.get("building") and not any(
+            _num(q.get("timer")) is not None and abs(g["tick"] - float(q["timer"])) <= TIMER_TOLERANCE
+            for g in groups) for q in loose):
+        for r in rows:                  # a queue that fits no group could be on any building not shown busy
             if not r["queued"]:
                 r["unknown"] = True
+    loose.sort(key=lambda q: _num(q.get("started")) or 0)
     for i, q in enumerate(loose, 1):
         name = str(q["building"]) if q.get("building") else f"Lab queue {i}"   # the API's queue items name no building
         rows.append(_lab_row(name, name, None, q, now_ms))
