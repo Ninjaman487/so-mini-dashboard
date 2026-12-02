@@ -1,26 +1,18 @@
-"""Where game data comes from, and turning each source into the one shape the page reads.
+"""Turning game data into the one shape the page reads.
 
-Sources, best first:
-  * ``window``: the Steam app's game window, read over its local DevTools port (live, every few seconds);
-  * ``api``: the official public API with your key (any client: Steam app or browser; every 30 minutes);
-  * a local proxy may be added later for live data from either client.
-
-The page does not care which one answered: every source fills the same state dict, plus
-``source`` and ``updated_at`` so the page can say where the numbers came from and how old they are.
+The source is the official public game API with your key (any client: Steam app or browser; every 30 minutes).
+Every state carries ``source`` and ``updated_at`` so the page can say where the numbers came from and how old they are.
 """
 from __future__ import annotations
 
 import time
-
-SOURCE_NAMES = {"window": "Game window", "api": "Game API"}
-
 
 def _num(v):
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
 def _secs(v):
-    """Unix seconds (or milliseconds) to milliseconds, as the window source gives them."""
+    """Unix seconds (or milliseconds) to milliseconds."""
     v = _num(v)
     if v is None:
         return None
@@ -126,20 +118,19 @@ def state_from_user(user: dict, fetched_at: float, now: float | None = None) -> 
                               "type": (p.get("pet") or {}).get("pet_type") or p.get("slot_type"),
                               "food": _num((p.get("pet") or {}).get("food")), "enabled": p.get("enabled") is not False,
                               "autofeed": False} for p in pets if isinstance(p.get("pet"), dict)]},
-        "gameinfo": {"patch": None, "online": None, "ping": None, "maintenance": False},
         "username": user.get("username"),
         "stellarium": _num(base.get("stellarium")),
         "now": now * 1000,
     }
 
 
-def pick(window: dict | None, api_state: dict | None) -> dict:
-    """The state to show: the live window when it has your account, else the API, else the window's error."""
-    if window and window.get("ok"):
-        return dict(window, source="window")
+def pick(live: dict | None, api_state: dict | None) -> dict:
+    """The state to show: a live source when it has your account, else the API, else the live source's error."""
+    if live and live.get("ok"):
+        return dict(live, source=live.get("source") or "live")
     if api_state:
         out = dict(api_state)
-        if window:
-            out["window_why"] = window.get("why")
+        if live:
+            out["live_why"] = live.get("why")
         return out
-    return dict(window or {"connected": False, "why": "starting"}, source=None)
+    return dict(live or {"connected": False, "why": "starting"}, source=None)

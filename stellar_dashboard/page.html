@@ -298,10 +298,7 @@ $("ressort").onchange = () => { localStorage.setItem("sd-ressort", $("ressort").
 let S = null;
 function gameHint() {
   const g = S.game;
-  if (!S.live_window && !g.ok) return g.why || "Add your game API key under API to see your account.";
-  if (!g.connected) return "Game not connected: " + (g.why || "start Stellar Odyssey.") +
-    ((S.api || {}).set ? " Waiting for the first game API read." : " Playing in a browser? Add your API key under API.");
-  if (!g.ok) return "Connected, but the game has not loaded your account yet (sign in, or wait for the main screen).";
+  if (!g.ok) return (S.live && S.live.hint) || g.why || "Add your game API key under API to see your account.";
   return "No data.";
 }
 
@@ -513,14 +510,14 @@ const ROUTES = {"/public/user": "Your account", "/public/solodungeons": "Solo du
 function renderSources() {
   if (!S || $("srccard").hidden) return;
   const g = S.game || {}, A = S.api || {};
-  const win = g.source === "window" ? `<b>live</b>, ${esc(ago(g.updated_at))}` : esc(g.window_why || g.why || "not reachable");
-  const lines = S.live_window ? [`<div><span class="dot ${g.source === "window" ? "on" : "bad"}"></span> Game window (Steam app): ${win}</div>`] : [];
+  const L = S.live;   // another state source, when set: {label, on, text, showing}
+  const lines = L ? [`<div><span class="dot ${L.on ? "on" : "bad"}"></span> ${esc(L.label)}: ${L.on ? `<b>live</b>, ${esc(ago(g.updated_at))}` : esc(L.text || "not reachable")}</div>`] : [];
   let apiTxt = "no key";
   if (A.set) apiTxt = A.problem ? `<span class="warnt">${esc(A.problem)}</span>`
     : A.blocked_until ? `<span class="warnt">suspended by the game until ${esc(clock(A.blocked_until * 1000))}</span>`
     : A.updated?.["/public/user"] ? `account read ${esc(ago(A.updated["/public/user"]))}` : "first read pending";
   lines.push(`<div><span class="dot ${A.set && !A.problem ? "on" : A.set ? "warn" : "bad"}"></span> Game API: ${apiTxt}</div>`);
-  if (S.live_window) lines.push(`<div class="note">Showing: <b>${g.source === "window" ? "game window (live)" : g.source === "api" ? "game API" : "nothing yet"}</b></div>`);
+  if (L) lines.push(`<div class="note">Showing: <b>${g.source === "api" ? "game API" : g.ok ? esc(L.showing || L.label) : "nothing yet"}</b></div>`);
   $("srcnow").innerHTML = lines.join("");
   const U = A.usage || {};
   $("srcusage").innerHTML = A.set ? `<table><tr><th>Data</th><th>Calls today</th><th>Left</th><th>Last answer</th><th></th></tr>` +
@@ -598,7 +595,7 @@ function renderBoards() {
     const b = L[key], extra = hooks.boardRows.flatMap(f => f(key, S) || []);
     const meta = r => [r.wave != null ? `wave ${r.wave}` : "", r.kills != null ? `${short(r.kills)} kills` : ""].filter(Boolean).join(", ");
     let body;
-    if (!b) body = `<div class="empty">${S.game.ok ? "Open this leaderboard in the game." : esc(gameHint())}</div>`;
+    if (!b) body = `<div class="empty">${S.game.ok ? "No leaderboard data yet." : esc(gameHint())}</div>`;
     else if (!b.ok) body = `<div class="empty">Could not read the leaderboard${b.status ? ` (HTTP ${esc(b.status)})` : ""}.</div>`;
     else body = `<table><tr><th>#</th><th>Player</th><th class="n">Score</th><th></th></tr>
       ${(b.top || []).map((r, i) => `<tr><td>${r.rank ?? i + 1}</td><td>${esc(r.username)}</td><td class="n">${short(r.score)}</td><td class="mut">${esc(meta(r))}</td></tr>`).join("")}</table>
@@ -615,17 +612,15 @@ function renderBoards() {
 
 function renderConn() {
   const g = S.game, c = $("conn");
-  const viaApi = g.ok && g.source === "api";
-  const cls = g.connected && g.ok ? "on" : viaApi ? "on" : g.connected ? "warn" : "bad";
-  const txt = g.connected && g.ok ? `Game connected · ${ago(g.updated_at)}`
+  const viaApi = g.ok && g.source === "api", L = S.live;
+  const cls = L && L.chip ? L.chip_class || "on" : viaApi ? "on" : "bad";
+  const txt = L && L.chip ? L.chip + (g.ok && !viaApi ? ` · ${ago(g.updated_at)}` : "")
     : viaApi ? `Game API · ${ago(g.updated_at)}`
-    : !S.live_window ? ((S.api || {}).set ? "Game API · waiting" : "No API key")
-    : g.connected ? "Game open, waiting for account data" : "Game not connected";
+    : (S.api || {}).set ? "Game API · waiting" : "No API key";
   c.innerHTML = `<span class="dot ${cls}"></span><span>${esc(txt)}</span>`;
   c.title = viaApi ? "From the official game API (every 30 minutes)." : (g.why || "");
-  const gi = g.gameinfo || {};
-  $("patch").hidden = !gi.patch;
-  $("patch").textContent = gi.patch ? `Game ${gi.patch}${gi.maintenance ? " · maintenance" : ""}` : "";
+  $("patch").hidden = !(L && L.badge);
+  $("patch").textContent = (L && L.badge) || "";
   $("ver").textContent = S.version ? "v" + S.version : "";
   const u = S.update || {};
   $("newver").hidden = !u.newer; if (u.newer) { $("newver").textContent = `Update available: ${u.latest}`; $("newver").href = u.url; }

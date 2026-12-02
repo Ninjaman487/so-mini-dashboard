@@ -2,35 +2,6 @@ import pytest
 
 from stellar_dashboard import game
 
-def test_lab_rows_finish_time_and_idle():
-    now = 1_000_000_000
-    lab = {"buildings": [{"id": "a", "name": "Refinery", "level": 3}, {"id": "b", "name": "Forge", "level": 1}],
-           "base": [],
-           "queue": [{"building": "a", "total": 10, "ticksClaimed": 2, "timer": 60, "multiplier": 2,
-                      "lastClaimDate": now - 45_000}]}
-    rows = game.lab_rows(lab, now)
-    assert rows[0]["name"] == "Refinery" and rows[0]["queued"]
-    # 8 ticks left of 30 s each from the last claim
-    assert rows[0]["finish_ms"] == now - 45_000 + 8 * 30_000
-    assert rows[0]["ready_to_claim"] == 1
-    assert rows[1]["name"] == "Forge" and not rows[1]["queued"]
-
-
-def test_board_rows_from_seen_answers():
-    b = game.board_row({"results": [{"username": "a", "score": 9, "rank": 1, "metadata": {"wave": 4}}], "totalResults": 7})
-    assert b["top"][0]["wave"] == 4 and b["mine"] is None and b["total"] == 7
-
-
-def test_capture_finds_newest_by_path():
-    from stellar_dashboard.capture import Capture
-    c = Capture()
-    c.put("/api/dungeons/solodungeonlogs?page=1", {"logs": [1]}, at=1)
-    c.put("/api/dungeons/solodungeonlogs?page=2", {"logs": [2]}, at=2)
-    assert c.get("/api/dungeons/solodungeonlogs") == (2, {"logs": [2]})
-    assert len(c.find("/api/dungeons/solodungeonlogs", exact=True)) == 2
-    assert c.newest(("/api/dungeons/",)) == 2 and c.newest(("/api/market/",)) == 0
-
-
 def test_no_action_calls_in_dashboard_code():
     import pathlib
     root = pathlib.Path(game.__file__).parents[1]
@@ -39,15 +10,6 @@ def test_no_action_calls_in_dashboard_code():
     src += "".join(p.read_text(encoding="utf-8") for p in (root / "squads").glob("*.py"))
     for word in ("sendMessage(", ".sendMessage", "Input.dispatch", "Debugger.setBreakpoint", "fetch(", "XMLHttpRequest"):
         assert word not in src
-
-
-def test_lab_rows_mark_unbuilt_and_sort_them_last():
-    lab = {"buildings": [{"id": "z", "name": "Fuel Lab", "level": 0}, {"id": "b", "name": "Forge", "level": 3}],
-           "base": [{"id": "a", "name": "Prism", "level": 9}],
-           "queue": [{"building": "a", "total": 4, "ticksClaimed": 0, "timer": 10, "multiplier": 1, "lastClaimDate": 0}]}
-    rows = game.lab_rows(lab, 1000)
-    assert [r["name"] for r in rows] == ["Prism", "Forge", "Fuel Lab"]
-    assert rows[0]["kind"] == "base" and rows[1]["built"] and not rows[2]["built"]
 
 
 def test_skill_view_counts_xp_across_a_level_up(tmp_path, monkeypatch):

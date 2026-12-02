@@ -6,7 +6,6 @@ import time
 
 from . import formulas as F
 from .planner import POWERUP_NAMES, evaluate, next_clears, sequential_plan
-from .tracker import summary
 from . import powers as PW
 from .relic_model import check_logs
 
@@ -32,42 +31,19 @@ def _pu(p, owned: dict) -> dict:
             "powerup_owned": owned.get(p.powerup)}
 
 
-def _ago(seconds: float) -> str:
-    if seconds < 60:
-        return "just now"
-    if seconds < 3600:
-        return f"{round(seconds / 60)} min ago"
-    if seconds < 2 * 86400:
-        return f"{round(seconds / 3600)} h ago"
-    return f"{round(seconds / 86400)} days ago"
-
-
 def stats_note(data: dict) -> str | None:
-    """Where the solo stats came from, when they were worked out from the game API."""
-    if data.get("stats_source") != "api":
-        return None
-    note = "Solo stats worked out from the game API"
-    filled, at = data.get("stats_filled") or [], data.get("window_stats_at")
-    if filled:
-        note += f"; {', '.join(filled)} from the game window"
-        if at:
-            note += ", " + _ago(max(0, (data.get("now") or time.time()) - at))
-    return note
+    """Where the solo stats came from, when they were worked out from your account."""
+    return "Solo stats worked out from the game API" if data.get("stats_computed") else None
 
 
 def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
-          max_station: float | None = None, predictions: list[dict] | None = None,
-          chosen: list[str] | None = None) -> dict:
+          max_station: float | None = None, chosen: list[str] | None = None) -> dict:
     stats = data.get("stats")
     out = {"ok": bool(stats), "read_at": data.get("now") or time.time(), "stats_at": data.get("stats_at"),
-           "source": data.get("source"), "stats_note": stats_note(data), "errors": data.get("errors") or [],
-           "api_only": bool(data.get("api_only"))}
+           "source": data.get("source"), "stats_note": stats_note(data), "errors": data.get("errors") or []}
     if not stats:
         out["why"] = ("Your solo dungeon stats could not be worked out from the game API data yet (some ship, skill "
-                      "or Dungeon Setup values are missing). They are tried again on each API read."
-                      if data.get("api_only") else "Your solo dungeon stats are not in the game API data. Open Dungeons > Solo once in the Steam app "
-                      "with the dashboard running; they are kept after that." if data.get("source") == "api"
-                      else "Open Dungeons > Solo in the game once so it loads your solo stats.")
+                      "or Dungeon Setup values are missing). They are tried again on each API read.")
         return out
     start = F.starting_level(stats.get("recent_clears"), stats.get("highest_cleared"))
     model = check_logs(data.get("logs") or [])
@@ -103,8 +79,7 @@ def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
     out.update({
         "start_level": start, "entry_cost": F.entry_cost(start), "runs_done": runs_done,
         "runs_known": data.get("daily_runs") is not None,
-        "runs_max": F.SOLO_MAX_DAILY_RUNS, "relics_held": data.get("relics"), "relic_check": model.describe(),
-        "relic_check_ok": model.matched == model.checked, "entrances": rows,
+        "runs_max": F.SOLO_MAX_DAILY_RUNS, "relics_held": data.get("relics"), "entrances": rows,
         "plan_relics": round(sum(st.pick.relics for st in seq)),
         "plan": [{"system": _name(st.pick.dungeon), "access": st.pick.access, "start_level": st.start_level,
                   "next_start": st.next_start, "relics": round(st.pick.relics), "levels": len(st.pick.run.levels_cleared),
@@ -117,17 +92,8 @@ def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
                   "station": st.pick.dungeon.get("station_name"), "coords": _coords(st.pick.dungeon)} for st in seq],
         "start_after_plan": seq[-1].next_start if seq else start,
         "plan_powers": {k: sum(PW.for_run(st.pick.run, st.pick.dungeon)[k] for st in seq) for k in PW.ORDER},
-        "power_check": "Power formula: {0}/{1} levels exact.".format(*PW.check_logs(data.get("logs") or []))
-                       if PW.check_logs(data.get("logs") or [])[1] else None,
-        "recent_clears": list(recent),
-        "tracker": summary(data.get("logs") or [], predictions, now=data.get("now") or time.time()),
         "max_here": max_here, "max_station": max_station, "manual": bool(only),
     })
-    try:
-        from .__main__ import streak_check
-        out["streak_check"] = streak_check(stats, data.get("logs") or [])
-    except Exception:  # noqa: BLE001 - informational only
-        out["streak_check"] = None
     setup = {k: v for k, v in (data.get("setup") or {}).items() if isinstance(v, dict) and k != "powerups"}
     if with_upgrades and setup:
         out["upgrades"] = _upgrades(stats, setup, data, start, model)

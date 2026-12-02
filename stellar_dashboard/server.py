@@ -127,8 +127,6 @@ def main(argv=None, addons=()):
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     ap.add_argument("--port", type=int, default=8766, help="Dashboard port on 127.0.0.1 (default 8766)")
     ap.add_argument("--open", action="store_true", help="Open the dashboard in your browser")
-    ap.add_argument("--game-port", type=int, help="The game's DevTools port, if it is not found automatically")
-    ap.add_argument("--user-data", help="Folder containing the game's DevToolsActivePort file")
     ap.add_argument("--poll", type=float, default=5.0, help="Seconds between game reads (default 5)")
     ap.add_argument("--no-market", action="store_true", help="Do not show market prices")
     ap.add_argument("--data", help="Folder for saved price and net-worth history (default: per-user SOMiniDashboard folder)")
@@ -146,9 +144,8 @@ def main(argv=None, addons=()):
         webbrowser.open(url)
         return
     home = Path(args.data) if args.data else home_dir()
-    reader = GameReader(port=args.game_port, user_data=args.user_data, interval=args.poll,
-                        market_enabled=not args.no_market,
-                        data_dir=home / "dashboard")
+    reader = GameReader(interval=args.poll, market_enabled=not args.no_market,
+                        data_dir=home / "dashboard", args=args)
     ctx = AddonContext(args, reader, home)
     for a in addons:
         a.start(ctx)
