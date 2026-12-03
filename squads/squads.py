@@ -64,7 +64,7 @@ def read_squads_api(user: dict | None, shared: dict | None = None, api_data: dic
                 q["buildings"] = []
             data["profiles"] = {}
     if not data.get("list") and not data.get("ranks"):
-        data["errors"].append("No squadron list yet: it is not in the game API and the shared list is not available.")
+        data["errors"].append("No squadron list yet.")
     return data
 
 
@@ -205,28 +205,21 @@ def build(data: dict) -> dict:
         dob, div, dir_, don = dungeon_pct(ob), dungeon_pct(iv), dungeon_pct(ir), dungeon_pct(on)
         src = [
             {"source": f"Space Stations ({n} parked)", "key": "stations", "resources": STATION_PCT * n,
-             "credits": STATION_PCT * n, "battle_xp": STATION_PCT * n, "gather_xp": STATION_PCT * n,
-             "note": "Everywhere, per parked station"},
+             "credits": STATION_PCT * n, "battle_xp": STATION_PCT * n, "gather_xp": STATION_PCT * n},
             {"source": f"Amplifier lvl {amp}", "key": "Amplifier", "resources": AMPLIFIER_PCT * amp,
-             "credits": AMPLIFIER_PCT * amp, "note": "Off in systems another squadron claimed"},
+             "credits": AMPLIFIER_PCT * amp, "note": "Off in enemy systems"},
             {"source": f"Trainer lvl {tr}", "key": "Trainer", "battle_xp": TRAINER_PCT * tr, "gather_xp": TRAINER_PCT * tr},
             {"source": f"Barracks lvl {bar}", "key": "Barracks", "battling": barracks_pct(bar),
-             "note": "Battle boost vs NPCs; off in systems another squadron claimed"},
+             "note": "Off in enemy systems"},
             {"source": f"Forge lvl {forge}", "key": "Forge", "craft_chance": FORGE_PCT * forge,
-             "craftron": FORGE_PCT * forge,
-             "note": "Chance of +50% crafting XP; Craftron 3000 XP x(1 + 3%/lvl); +3%/lvl dungeon crafting power"},
+             "craftron": FORGE_PCT * forge},
         ] + ([
-            {"source": f"Obsidian Bastion lvl {ob}", "key": "Obsidian Bastion", "battle_xp": dob, "credits": dob,
-             "note": "Squadron dungeon, highest level cleared"},
-            {"source": f"Ivory Caves lvl {iv}", "key": "Ivory Caves", "gather_xp": div, "resources": div,
-             "note": "Squadron dungeon, highest level cleared"},
-            {"source": f"Iron Graveyard lvl {ir}", "key": "Iron Graveyard", "craft_xp": dir_, "craftron": dir_,
-             "note": "Squadron dungeon; crafting XP and Craftron 3000 XP"},
-            {"source": f"Onyx Horizon lvl {on}", "key": "Onyx Horizon", "explore_xp": don, "dust": don,
-             "note": "Squadron dungeon; exploring XP and cosmic dust, Voyager included"},
+            {"source": f"Obsidian Bastion lvl {ob}", "key": "Obsidian Bastion", "battle_xp": dob, "credits": dob},
+            {"source": f"Ivory Caves lvl {iv}", "key": "Ivory Caves", "gather_xp": div, "resources": div},
+            {"source": f"Iron Graveyard lvl {ir}", "key": "Iron Graveyard", "craft_xp": dir_, "craftron": dir_},
+            {"source": f"Onyx Horizon lvl {on}", "key": "Onyx Horizon", "explore_xp": don, "dust": don},
         ] if SQUAD_DUNGEONS else []) + [
-            {"source": f"Headquarters lvl {hq}", "key": "headquarters", "badge_mult": hq + 1 if hq else None,
-             "note": "Battlefield squadron badge pool x(level+1), +1,000/level a day"},
+            {"source": f"Headquarters lvl {hq}", "key": "headquarters", "badge_mult": hq + 1 if hq else None},
         ]
         tot = {k: sum(x.get(k) or 0 for x in src)
                for k in ("resources", "credits", "battle_xp", "gather_xp", "craft_xp", "explore_xp", "dust")}
@@ -376,9 +369,9 @@ class SquadsAddon(Addon):
         shared = self.feed.fresh(SHARED_MAX_AGE)
         if (shared or user) and self.data is None:     # keep a full saved read over a partial one
             data = read_squads_api(user, shared)
-            data["errors"] = ["Waiting for the game API's squadron rankings; they are read once a day."]
+            data["errors"] = ["Waiting for squadron rankings."]
             return data
-        raise RuntimeError("Waiting for the game API's squadron rankings; they are read once a day.")
+        raise RuntimeError("Waiting for squadron rankings.")
 
     def _update(self):
         try:
@@ -426,7 +419,7 @@ class SquadsAddon(Addon):
         try:
             v = build(data)
         except Exception as exc:  # noqa: BLE001 - shown on the page
-            return _json({"ok": False, "updating": busy, "why": f"Could not work out the bonuses: {exc}"})
+            return _json({"ok": False, "updating": busy, "why": f"Could not load bonuses: {exc}"})
         v.update(updating=busy, read_at=at, next_update=at + CACHE_SECONDS, history_days=len(load_history(self.history)))
         if error and not busy:
             v["errors"] = [f"Last update failed, showing the saved data: {error}"] + v["errors"]

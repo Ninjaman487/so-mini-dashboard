@@ -111,23 +111,20 @@ body.compact header { gap:8px; margin-bottom:8px; }
     <span class="upd" id="conn"><span class="dot"></span><span>Connecting…</span></span>
     <span class="chip" id="patch" hidden></span>
     <span class="spacer"></span>
-    <button class="btn" id="srcbtn" aria-pressed="false" title="Game API key and where the numbers come from">API</button>
-    <button class="btn" id="compact" aria-pressed="false" title="Dense single-column layout for a side monitor">Compact: off</button>
-    <button class="btn" id="notify" title="Desktop alerts when a lab queue finishes or a timer runs out">Alerts: off</button>
+    <button class="btn" id="srcbtn" aria-pressed="false" title="Game API key">API</button>
+    <button class="btn" id="compact" aria-pressed="false" title="Dense layout">Compact: off</button>
+    <button class="btn" id="notify" title="Desktop alerts">Alerts: off</button>
     <button class="btn" id="theme">Light</button>
   </header>
 
   <div class="card" id="srccard" hidden>
     <h2>API</h2>
-    <p class="sub">With your API key the dashboard reads the official Steam game API every 30 minutes. It works however you
-      play your Steam account, in the app or a browser.</p>
+    <p class="sub">Paste your API key from Profile &gt; API Key &gt; Generate, then Save key.</p>
     <div id="srcnow"></div>
     <div class="tools" style="margin-top:8px">
       <label class="inline">API key <input id="keyin" type="password" autocomplete="off" spellcheck="false" placeholder="Paste from your in-game Profile" style="width:22em"></label>
       <button class="btn" id="keysave">Save key</button> <button class="btn" id="keydel">Remove key</button>
     </div>
-    <p class="note">Get the key in the game: Profile, API Key, Generate. It is stored only on this computer, encrypted for your Windows account,
-      and sent only to the game's own API. Each kind of data may be read 50 times a day; the dashboard stays well under that and reuses answers that haven't changed.</p>
     <div id="srcusage"></div>
   </div>
 
@@ -162,7 +159,6 @@ body.compact header { gap:8px; margin-bottom:8px; }
     <section data-view="resources" hidden>
       <div class="cols">
         <div class="card"><h2>Currencies and resources</h2>
-          <p class="sub">Valued at the best buy order.</p>
           <div class="tools"><label class="inline">Sort <select id="ressort">
             <option value="game">game order</option><option value="value">by value</option><option value="amount">by amount</option>
             <option value="change">by change per hour</option><option value="name">by name</option></select></label></div>
@@ -174,7 +170,7 @@ body.compact header { gap:8px; margin-bottom:8px; }
     <section data-view="lab" hidden>
       <div class="cols">
         <div class="card"><h2>Base buildings <span class="count" id="basecount"></span></h2>
-          <p class="sub">Local time. A moon marks queues that finish overnight.</p>
+          <p class="sub">🌙 finishes overnight.</p>
           <div id="basetable"></div></div>
         <div class="card"><h2>Lab buildings <span class="count" id="labcount"></span></h2>
           <div id="labtable"></div></div>
@@ -192,10 +188,8 @@ body.compact header { gap:8px; margin-bottom:8px; }
     <section data-view="progress" hidden>
       <div class="cols">
         <div class="card"><h2>Net worth <span class="count" id="worthsub"></span></h2>
-          <p class="sub">Credits plus every resource at its best buy order.</p>
           <div id="worth"></div></div>
         <div class="card"><h2>Income per hour <span class="count" id="incomesub"></span></h2>
-          <p class="sub">Change per hour, at today's buy price.</p>
           <div id="income"></div></div>
       </div>
       <div class="card"><h2>Minigame leaderboards</h2>
@@ -244,7 +238,7 @@ function spark(ser, w = 160, h = 28) {
   return `<svg viewBox="0 0 ${w} ${h}" style="width:${w}px;height:${h}px" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="var(--c0)" stroke-width="1.5"/></svg>`;
 }
 function lineChart(ser, label) {
-  if (!ser || ser.length < 2) return `<div class="empty">Needs at least two saved points; check back later.</div>`;
+  if (!ser || ser.length < 2) return `<div class="empty">Not enough data yet.</div>`;
   const w = 600, h = 130, pad = 34, xs = ser.map(p => p[0]), ys = ser.map(p => p[1]);
   const lo = Math.min(...ys), hi = Math.max(...ys), x0 = Math.min(...xs), xr = (Math.max(...xs) - x0) || 1, yr = (hi - lo) || 1;
   const X = t => pad + (t - x0) / xr * (w - pad), Y = v => 8 + (h - 24) * (1 - (v - lo) / yr);
@@ -422,7 +416,7 @@ function renderResources() {
   const cr = (g.currency || {}).credits;
   $("resmini").innerHTML = `<table><tr><th>Group</th><th class="n">Value</th><th class="n">Per hour</th></tr>
     ${groups.map(x => `<tr><td><span class="gdot" style="background:${x.color}"></span>${esc(x.name)}</td><td class="n">${x.val ? short(x.val) : "–"}</td><td class="n">${rateCell(x.ph)}</td></tr>`).join("")}</table>
-    <p class="note">In credits at the best buy order${isNum(cr) ? `; ${short(cr)} credits on hand` : ""}.</p>`;
+    ${isNum(cr) ? `<p class="note">${short(cr)} credits on hand.</p>` : ""}`;
   const mats = g.materials || [];
   let mbody = "";
   for (const [gname, names] of [...MAT_GROUPS, ["Other", null]]) {
@@ -442,8 +436,8 @@ function labRowsNow() {
 const pbar = r => `<div class="bar"><i style="width:${Math.round(100*Math.max(0,Math.min(1,r.progress||0)))}%"></i></div>`;
 function labTable(rows, wide) {
   if (!rows.length) return `<div class="empty">None.</div>`;
-  const nm = r => esc(r.name) + (r.guessed ? ' <span class="mut" title="These buildings share one queue time, so which of them runs which queue is a guess">≈</span>' : "")
-    + (r.unknown ? ' <span class="mut" title="The game API does not say which of the buildings with this queue time are running">?</span>' : "");
+  const nm = r => esc(r.name) + (r.guessed ? ' <span class="mut" title="Guessed">≈</span>' : "")
+    + (r.unknown ? ' <span class="mut" title="Unknown">?</span>' : "");
   const line = r => {
     const state = r.queued ? pbar(r) : r.unknown ? '<span class="mut">–</span>' : r.built ? '<span class="warnt">idle</span>' : '<span class="mut">not built</span>';
     const left = r.queued ? (r.remaining_s > 0 ? dur(r.remaining_s) : '<span class="pos">done</span>') : "";
@@ -475,13 +469,13 @@ function renderLab() {
 // ---------- market
 function renderMarket() {
   const m = S.market;
-  if (!m.enabled) { $("marketsub").textContent = "Market prices are off (started with --no-market)."; $("markettable").innerHTML = ""; return; }
+  if (!m.enabled) { $("marketsub").textContent = "Market prices are off."; $("markettable").innerHTML = ""; return; }
   const A = S.api || {}, st = A.problem || (A.status || {})["/public/market"];
-  $("marketsub").textContent = A.set ? "Best buy and sell prices from the game API's hourly market snapshot."
+  $("marketsub").textContent = A.set ? ""
     : "Add your game API key under API to see market prices.";
   $("apistate").textContent = A.set ? (st && st !== "ok" ? `API: ${st}` : "Key set.") : "";
   const rows = Object.keys(m.rows).map(k => ({k, g:groupOf(k), val:0, v:0}));
-  if (!rows.length) { $("markettable").innerHTML = `<div class="empty">${A.set ? "No prices yet: waiting for the first game API read." : "No game API key yet."}</div>`; return; }
+  if (!rows.length) { $("markettable").innerHTML = `<div class="empty">${A.set ? "No prices yet." : "No game API key yet."}</div>`; return; }
   const cell = (r, f) => { const x = m.rows[r.k]; return x && x.ok ? f(x) : ""; };
   const T = S.trends || {};
   $("markettable").innerHTML = groupedTable(rows, [
@@ -525,7 +519,7 @@ function renderSources() {
   $("srcusage").innerHTML = A.set ? `<table><tr><th>Data</th><th>Calls today</th><th>Left</th><th>Last answer</th><th></th></tr>` +
     Object.keys(U).map(k => `<tr><td>${esc(ROUTES[k] || k)}</td><td>${U[k].used} / ${A.limit}</td><td>${U[k].left}</td>` +
       `<td>${A.updated?.[k] ? esc(ago(A.updated[k])) : "–"}</td><td class="mut">${esc((A.status||{})[k] && A.status[k] !== "ok" ? A.status[k] : "")}</td></tr>`).join("") +
-    `</table><p class="note">Budgets reset at ${esc(clock(A.resets * 1000))} (midnight UTC).</p>` : "";
+    `</table><p class="note">Resets ${esc(clock(A.resets * 1000))}.</p>` : "";
 }
 
 // ---------- skills and account
@@ -587,7 +581,7 @@ function renderProgress() {
     ${inc.slice(0, 14).map(([k, v]) => `<tr><td><span class="gdot" style="background:${groupOf(k)[1]}"></span>${esc(pretty(k))}</td><td class="n">${rateCell(S.rates[k])}</td>
       <td class="n">${rateCell(v)}</td><td style="width:35%"><div class="bar"><i style="width:${Math.round(100*Math.abs(v)/top)}%;${v < 0 ? "background:var(--bad)" : ""}"></i></div></td></tr>`).join("")}</table>`
     + (inc.length > 14 ? `<p class="note">${inc.length - 14} smaller ones not shown.</p>` : "")
-    : `<div class="empty">${S.game.ok ? "Needs 10+ minutes of history and market prices." : esc(gameHint())}</div>`;
+    : `<div class="empty">${S.game.ok ? "Not enough data yet." : esc(gameHint())}</div>`;
   renderBoards();
 }
 const BOARDS = [["stellar-defense", "Stellar Defense"], ["stellar-doom", "Stellar Doom"], ["stellar-highway", "Stellar Highway"]];
@@ -620,11 +614,11 @@ function renderConn() {
     : viaApi ? `Game API · ${ago(g.updated_at)}`
     : (S.api || {}).set ? "Game API · waiting" : "No API key";
   c.innerHTML = `<span class="dot ${cls}"></span><span>${esc(txt)}</span>`;
-  c.title = viaApi ? "From the official game API (every 30 minutes)." : (g.why || "");
+  c.title = viaApi ? "" : (g.why || "");
   $("patch").hidden = !(L && L.badge);
   $("patch").textContent = (L && L.badge) || "";
   $("ver").textContent = S.version ? "v" + S.version : "";
-  const u = S.update || {};
+  const u = S.update || {}, gi = g.gameinfo || {};
   $("newver").hidden = !u.newer; if (u.newer) { $("newver").textContent = `Update available: ${u.latest}`; $("newver").href = u.url; }
   $("patch").title = isNum(gi.online) ? `${nf.format(gi.online)} players online` + (isNum(gi.ping) ? `, ping ${gi.ping} ms` : "") : "";
 }

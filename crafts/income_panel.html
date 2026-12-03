@@ -7,17 +7,17 @@
   <div class="card" id="incard">
     <div class="cr-bar"><h2>Effects</h2><span class="mut" id="ineffect" style="font-size:12px"></span></div>
     <div class="cr-row" id="ininputs">
-      <label title="Average star value per system. Default = the game's star chances × values (about 24)."><span>Avg Star Value</span><input type="number" id="instar" min="0"></label>
-      <label title="Average bodies per system (each is worth 20)"><span>Avg Bodies</span><input type="number" id="inbodies" min="0" step="0.1"></label>
+      <label title="Average star value per system"><span>Avg Star Value</span><input type="number" id="instar" min="0"></label>
+      <label title="Average bodies per system"><span>Avg Bodies</span><input type="number" id="inbodies" min="0" step="0.1"></label>
       <label title="Light years to the nearest starter system ÷ 2"><span>Distance Bonus</span><input type="number" id="indist" min="0"></label>
       <div class="cr-sep"></div>
       <label title="Voyager Reward Bonus upgrade"><span>Reward Bonus % <i id="inrbcur"></i></span><input type="number" id="inrb" min="0"></label>
       <label title="Voyager Reward Boost tech: 2 × its level"><span>Voyager Tech % <i id="intechcur"></i></span><input type="number" id="intech" min="0"></label>
       <label title="Owl pet level if equipped, else 0"><span>Owl % <i id="inowlcur"></i></span><input type="number" id="inowl" min="0"></label>
       <label class="ck" title="Premium: +10%"><input type="checkbox" id="inprem"> Premium</label>
-      <label title="Everything else multiplied together as one %: crystal base, Exploring Dungeon, Xenobiology, station, PvP tiles, Cosmic Dust catalysts"><span>Other Bonus %</span><input type="number" id="inother" min="0"></label>
+      <label title="All other bonuses as one %"><span>Other Bonus %</span><input type="number" id="inother" min="0"></label>
       <div class="cr-sep"></div>
-      <label title="Scan Reward Boost mod on your equipped Engine: +10% if it is the only mod, +5% if one of two"><span>Engine Scan Mod <i id="inengcur"></i></span><select id="ineng"></select></label>
+      <label title="Scan Reward Boost mod on your equipped Engine"><span>Engine Scan Mod <i id="inengcur"></i></span><select id="ineng"></select></label>
       <label title="Scan Reward Boost mod on your equipped Sensors"><span>Equipped Sensors Mod <i id="insencur"></i></span><select id="insen"></select></label>
       <label title="Scan Reward Boost mod you would pick on the new Sensors"><span>New Sensors Mod</span><select id="innew"></select></label>
     </div>
@@ -103,10 +103,7 @@ function render() {
   $("inout").innerHTML = `<table class="cr-t cr-fixed"><colgroup><col style="width:22%">${"<col>".repeat(12)}</colgroup>
     <tr><th></th><th class="grp" colspan="4"></th>${head("+ Anomaly Now", o.costNow)}${head("+ Anomaly What-If", o.costIf)}</tr>
     <tr><th></th>${sub(true)}${sub(false)}${sub(false)}</tr>${ownRow}${rows}</table>`;
-  $("infoot").textContent = `Per jump to a new system: base = Avg Star + Avg Bodies × 20 + Distance Bonus = ${fmt(base)}.`
-    + ` Dust = base × 3.5 × bonuses^0.6. Credits = 1,000 × Dust when published (before Squadron tax).`
-    + ` vs Equipped = Credits per jump compared with your equipped item. Anomaly headers: Credits per Anomaly.`
-    + ` Solo Dungeon finds (×2) and the 15% chest aren't counted.`;
+  $("infoot").textContent = `Anomaly headers: Credits per Anomaly.`;
 }
 
 function prime() {

@@ -49,14 +49,9 @@
   </div>
   <div class="card"><div class="sq-bar"><h2 style="flex:1">All Squadrons <span class="count" id="sqsub"></span></h2>
       <input id="sqfind" type="search" placeholder="Find a squadron"></div>
-    <p class="sub">What each squadron's members get from the squadron, added together. Click a row for the breakdown by source.
-      Resources & Credits = Amplifier (2%/lvl) + 5% per parked station.
-      Battle & Gather XP = Trainer (1%/lvl) + 5% per parked station.
-      Crafting XP & Craftron = Forge: 3%/lvl chance of +50% crafting XP, and +3%/lvl Craftron 3000 XP. #n is the rank in that column.
-      "Resources in Enemy Systems" is what is left in a system another squadron claimed: the Amplifier and Barracks stop working there.</p>
+    <p class="sub">Click a row for details. #n is the rank in that column.</p>
     <div class="sq-scroll"><div id="sqtable"></div></div><div id="sqgonebar"></div></div>
   <div class="card"><h2>Over time <span class="count" id="sqhsub"></span></h2>
-    <p class="sub">One snapshot a day of every squadron, saved when the tab updates (once a day, or when you press Refresh).</p>
     <div class="sq-hbar">
       <select id="sqhmetric"></select>
       <select id="sqhmode"><option value="v">Value</option><option value="r">Rank</option></select>
@@ -87,7 +82,7 @@ const rk = (k, r) => r.listed ? `<span class="sq-rk">#${RK[k][r.name]}</span>` :
 let showGone = false;
 let V = null, busy = false, at = 0, open = new Set(), sortKey = localStorage.getItem("sq-sort") || "res", sortDir = sortKey === "name" ? 1 : -1;
 const pct = v => v == null ? '<span class="unk">?</span>' : v ? "+" + num(v) + "%" : '<span class="unk">0%</span>';
-const lvl = (r, k) => r.levels[k] == null ? '<span class="unk" title="Not listed in the rankings or a profile">?</span>' : num(r.levels[k]);
+const lvl = (r, k) => r.levels[k] == null ? '<span class="unk" title="Unknown">?</span>' : num(r.levels[k]);
 const dl = (r, k) => r.levels[k] == null ? "?" : num(r.levels[k]);
 // Only while squadron dungeons count (see SQUAD_DUNGEONS in squads.py). Without them the Forge is the only
 // source of both the crafting XP bonus chance and the Craftron 3000 bonus, so the two share one column.
@@ -173,9 +168,9 @@ function table() {
   const head = C.map(([k, label, , n]) => `<th class="${n ? "n" : ""}" data-k="${k}">${label}${k === sortKey ? (sortDir < 0 ? " ▾" : " ▴") : ""}</th>`).join("");
   const body = rows.map(r => {
     const tr = `<tr class="sq-row${r.own ? " sq-own" : ""}${r.listed ? "" : " sq-gone"}" data-n="${esc(r.name)}">
-      <td>${esc(r.name)}${r.listed ? "" : '<span class="sq-tag" title="Not in the game\'s squadron list: disbanded, or its last member left. Still named by the rankings or a parked station.">gone</span>'}</td>
+      <td>${esc(r.name)}${r.listed ? "" : '<span class="sq-tag" title="Disbanded">gone</span>'}</td>
       <td class="n">${r.members != null ? num(r.members) + (r.max_members ? "/" + r.max_members : "")
-        : hasMem() ? '<span class="unk">?</span>' : '<span class="unk" title="Member counts come from the shared squadron list, which is not available right now">–</span>'}</td>
+        : hasMem() ? '<span class="unk">?</span>' : '<span class="unk" title="Not available">–</span>'}</td>
       <td class="n">${num(r.stations)}</td><td class="n">${lvl(r, "Amplifier")}</td><td class="n">${lvl(r, "Trainer")}</td>
       <td class="n">${lvl(r, "Barracks")}</td><td class="n">${lvl(r, "Forge")}</td>
       ${V.dungeons ? `<td class="n" title="Obsidian Bastion / Ivory Caves / Iron Graveyard / Onyx Horizon">${dl(r, "Obsidian Bastion")}/${dl(r, "Ivory Caves")}/${dl(r, "Iron Graveyard")}/${dl(r, "Onyx Horizon")}</td>` : ""}
@@ -186,8 +181,7 @@ function table() {
   $("sqtable").innerHTML = rows.length ? `<table class="sq-t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`
     : `<div class="empty">No squadron matches.</div>`;
   $("sqgonebar").innerHTML = "";
-  if (gone) { $("sqgonebar").insertAdjacentHTML("beforeend", `<p class="sub" style="margin:8px 0 0"><a href="#" id="sqgone" style="color:var(--c0)">${showGone ? "Hide" : "Show"} ${gone} squadron${gone > 1 ? "s" : ""}
-    no longer in the game's squadron list</a> (disbanded or left with no members; not ranked).</p>`);
+  if (gone) { $("sqgonebar").insertAdjacentHTML("beforeend", `<p class="sub" style="margin:8px 0 0"><a href="#" id="sqgone" style="color:var(--c0)">${showGone ? "Hide" : "Show"} ${gone} disbanded squadron${gone > 1 ? "s" : ""}</a></p>`);
     $("sqgone").onclick = e => { e.preventDefault(); showGone = !showGone; table(); }; }
   const th = document.querySelector(".sq-t thead");   // the pinned row sits right under the sticky header
   if (th) $("sqtable").style.setProperty("--sq-th", th.getBoundingClientRect().height + "px");
@@ -215,11 +209,11 @@ function breakdown(r) {
       const up = Object.entries(s.stats || {}).filter(([k, v]) => typeof v === "number" && v > 0 && !/coordinate|^__v$|cost|timer|date/i.test(k))
         .map(([k, v]) => `${esc(k.replace(/_/g, " "))} ${num(v)}`).join(", ");
       return `${esc(s.name || "?")} in ${esc(s.system || "?")}${s.x != null ? ` [${s.x},${s.y}]` : ""}${up ? ` (${up})` : ""}`; }).join(" · ")}</div>` : "";
-  const miss = r.missing.length ? `<div class="warnt" style="margin-top:4px">Not found: ${esc(r.missing.join(", "))} level. Counted as 0.</div>` : "";
+  const miss = r.missing.length ? `<div class="warnt" style="margin-top:4px">Not found: ${esc(r.missing.join(", "))} level.</div>` : "";
   return `<div class="sq-break"><table>
     <tr><th>Source</th>${K.map(([, l]) => `<th class="n">${l}</th>`).join("")}<th></th></tr>
     ${src}
-    <tr><td><b>Total</b></td>${K.map(([k]) => `<td class="n"><b>${cell(t[k])}</b></td>`).join("")}<td class="mut">${V.dungeons ? "Craftron 3000: Forge and Iron Graveyard multiply" : ""}</td></tr>
+    <tr><td><b>Total</b></td>${K.map(([k]) => `<td class="n"><b>${cell(t[k])}</b></td>`).join("")}<td class="mut"></td></tr>
     <tr><td class="mut">In enemy systems</td>${K.map(([k]) => `<td class="n mut">${cell(e[k])}</td>`).join("")}<td></td></tr>
     </table>${hq}${other ? `<div class="mut">${other}</div>` : ""}${sts}${miss}</div>`;
 }
@@ -274,7 +268,7 @@ function renderHistory() {
   $("sqhfrom").innerHTML = opt(f); $("sqhto").innerHTML = opt(to);
   const HR = H.filter(d => d.day >= f && d.day <= to), ranged = HR.length !== H.length;
   const ser = shown.map(n => HR.map(d => [d.t, d.squads[n] ? d.squads[n][key] : null]).filter(p => p[1] != null));
-  $("sqhchart").innerHTML = H.length < 2 ? `<div class="empty">The chart starts once there are two days saved. Today's snapshot is in; the next one is taken tomorrow.</div>`
+  $("sqhchart").innerHTML = H.length < 2 ? `<div class="empty">Not enough data yet. Check back tomorrow.</div>`
     : HR.length < 2 ? `<div class="empty">Pick a From and To at least one saved day apart.</div>`
     : chart(ser, mode === "r", HPCT.has(m) && mode === "v", shown.map(sty), shown);
   hoverChart();
