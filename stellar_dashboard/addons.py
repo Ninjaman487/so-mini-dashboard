@@ -1,0 +1,32 @@
+"""Add-on interface. Pass add-ons to ``server.main(addons=[...])``."""
+from __future__ import annotations
+
+
+class Addon:
+
+    name = "addon"
+
+    def add_arguments(self, parser) -> None:
+        """Add command-line options to the dashboard's argparse parser."""
+
+    def start(self, ctx: "AddonContext") -> None:
+        """Called once after arguments are parsed and the game reader exists."""
+
+    def state(self) -> dict:
+        """Extra keys merged into every /api/state response."""
+        return {}
+
+    def handle_get(self, path: str, query: dict) -> tuple[bytes, str, int] | None:
+        """Answer a GET the dashboard does not serve, or return None."""
+        return None
+
+    def page(self) -> str:
+        """HTML added at the end of the page; scripts can use ``SD``."""
+        return ""
+
+
+class AddonContext:
+    def __init__(self, args, reader, data_home):
+        self.args = args
+        self.reader = reader
+        self.data_home = data_home
