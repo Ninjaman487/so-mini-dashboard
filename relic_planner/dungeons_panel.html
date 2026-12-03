@@ -27,20 +27,18 @@ tr.dg-off td { color:var(--muted); }
   <div class="card">
     <div class="dg-bar"><h2 style="flex:1">Solo dungeons</h2>
       <span class="mut" id="dgread"></span><button class="btn" id="dgdetail">Details: off</button><button class="btn" id="dgrefresh">Refresh</button></div>
-    <p class="sub">From the game API, read every 30 minutes. It does not give today's run count, so the plan assumes all of today's runs are left.</p>
     <div id="dgmsg"></div>
     <div class="dg-lim"><b>Max travel</b>
       <label>from you <input id="dgmaxhere" type="number" min="0" step="500" placeholder="any"> ly</label>
       <label>from nearest station <input id="dgmaxst" type="number" min="0" step="500" placeholder="any"> ly</label>
-      <span class="mut" title="Farther entrances stay listed but are left out of the plan. Either route is enough.">ⓘ</span></div>
+      <span class="mut" title="Farther entrances are left out of the plan.">ⓘ</span></div>
     <div class="dg-head" id="dghead"></div>
   </div>
   <div class="card"><h2>Run today <span class="count" id="dgplansub"></span></h2><div class="dg-plan" id="dgplan"></div></div>
   <div class="card"><h2>Open entrances <span class="count" id="dgentsub"></span></h2>
-    <p class="sub dg-x">B battle · G gather · C craft · E explore · X boss. Without Power-Up.</p>
+    <p class="sub dg-x">B battle · G gather · C craft · E explore · X boss</p>
     <div id="dgents"></div></div>
   <div class="card"><h2>Upgrades <span class="count" id="dgupsub"></span></h2>
-    <p class="sub">Extra relics per run.</p>
     <div id="dgsetup"></div><div id="dgups"></div><div id="dgbest" style="margin-top:8px"></div></div>
 </div>
 </template>
@@ -77,8 +75,7 @@ function stamp() {
     return a < 60 ? "just now" : a < 3600 ? Math.round(a / 60) + " min ago"
       : new Date(t * 1000).toLocaleString([], {weekday:"short", hour:"numeric", minute:"2-digit"}); };
   const u = when(V.read_at), st = when(V.stats_at);
-  const src = V.source === "api" ? " from the game API" : "";
-  $("dgread").textContent = (u ? "Updated " + u + src : "") + (st ? ` · Stats from ${st}` : "") + (V.stats_note ? ` · ${V.stats_note}` : "") + (V.updating ? " · updating…" : "");
+  $("dgread").textContent = (u ? "Updated " + u : "") + (st ? ` · Stats from ${st}` : "") + (V.updating ? " · updating…" : "");
 }
 async function load(refresh) {
   if (busy) { again = true; return; } busy = true; again = false;
@@ -130,7 +127,7 @@ function render() {
   const entsBox = $("dgents").querySelector(".dg-scroll"), entsTop = entsBox ? entsBox.scrollTop : 0;
   const entsHtml = V.entrances.length ? `<div class="dg-scroll"><table class="dg-tight"><tr><th title="Tick to choose your own plan">Plan</th><th>System</th><th class="n">Coordinates</th><th>Access</th><th class="n" title="Distance from you">You</th><th class="n" title="Distance from nearest station">Station</th><th class="n">Closes</th><th class="dg-x">Rooms</th>
       <th class="n dg-x">Reward</th><th class="n dg-x" title="Difficulty">Diff.</th><th class="dg-x">Weakness</th><th class="n">Levels</th><th class="dg-x">Ends on</th>
-      <th class="n">Relics</th><th class="n" title="Obsidian">Obs</th><th class="n" title="Ivory">Ivo</th><th class="n">Iron</th><th class="n">Onyx</th><th class="n" title="Estimated start level of your next run if you run this one now">Next</th><th>Best Power-Up</th></tr>
+      <th class="n">Relics</th><th class="n" title="Obsidian">Obs</th><th class="n" title="Ivory">Ivo</th><th class="n">Iron</th><th class="n">Onyx</th><th class="n" title="Next start level">Next</th><th>Best Power-Up</th></tr>
     ${V.entrances.map(r => `<tr class="${r.usable && !r.too_far ? "" : "dg-off"}"><td><input type="checkbox" class="dg-cb" data-id="${esc(r.id || "")}"${(V.manual ? r.picked : r.in_plan) ? " checked" : ""}${r.usable && r.id ? "" : " disabled"}></td><td>${r.in_plan ? "★ " : ""}${esc(r.system)}${!r.usable ? ' <span class="mut">(ran)</span>' : r.too_far ? ' <span class="mut">(too far)</span>' : ""}</td><td class="n">${esc(r.coords || "–")}</td>
       <td>${access(r.access)}</td><td class="n">${ly(r.dist_here)}</td><td class="n" title="${esc(r.station || "")}">${ly(r.dist_station)}</td><td class="n">${leftCell(r.expires_in)}</td><td class="dg-rooms dg-x">${rooms(r.rooms)}</td>
       <td class="n dg-x">${pct(r.reward_modifier)}</td><td class="n dg-x">${pct(r.difficulty_modifier)}</td><td class="dg-x">${esc(r.boss_weakness || "–")}</td>
@@ -154,7 +151,7 @@ function render() {
   if (box && box.scrollTop !== entsTop) box.scrollTop = entsTop;   // after the height is set, or it snaps to the top
 
   const U = V.upgrades;
-  if (!U) { $("dgupsub").textContent = ""; $("dgsetup").innerHTML = `<div class="empty">Your Dungeon Setup is not in the game API data yet.</div>`; $("dgups").innerHTML = $("dgbest").innerHTML = ""; }
+  if (!U) { $("dgupsub").textContent = ""; $("dgsetup").innerHTML = `<div class="empty">No Dungeon Setup data yet.</div>`; $("dgups").innerHTML = $("dgbest").innerHTML = ""; }
   else if (!U.ok) { $("dgsetup").innerHTML = `<div class="empty">${esc(U.why)}</div>`; $("dgups").innerHTML = $("dgbest").innerHTML = ""; }
   else {
     $("dgupsub").textContent = `now ${short(U.per_run)} per run`;

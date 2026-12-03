@@ -42,8 +42,7 @@ def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
     out = {"ok": bool(stats), "read_at": data.get("now") or time.time(), "stats_at": data.get("stats_at"),
            "source": data.get("source"), "stats_note": stats_note(data), "errors": data.get("errors") or []}
     if not stats:
-        out["why"] = ("Your solo dungeon stats could not be worked out from the game API data yet (some ship, skill "
-                      "or Dungeon Setup values are missing). They are tried again on each API read.")
+        out["why"] = "Your solo dungeon stats are not in the game API data yet."
         return out
     start = F.starting_level(stats.get("recent_clears"), stats.get("highest_cleared"))
     model = check_logs(data.get("logs") or [])
@@ -106,7 +105,7 @@ def _upgrades(stats, setup, data, start, model) -> dict:
     wallet = data.get("wallet") or {}
     sample = sample_dungeons(data.get("dungeons") or [], data.get("logs") or [])
     if not sample:
-        return {"ok": False, "why": "No open entrances or logged runs to judge upgrades on."}
+        return {"ok": False, "why": "No open entrances yet."}
     base, opts = options(stats, setup, wallet, sample, start, model)
     plan, before, after, spent = greedy_plan(stats, setup, wallet, sample, start, model)
     rows = []
