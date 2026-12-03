@@ -32,6 +32,7 @@ and replace the old one. Your saved history is kept.
   details are not in the game API. It comes back by setting `GameReader.PROGRESS_TAB = True`.
 - **Dungeons**: the solo dungeon entrances that pay the most relics today and an upgrade what-if, from the game API.
 - **Squad Bonuses**: what every squadron gives its members, by source.
+- **Crafting**: what a craft is worth at your levels, what an anomaly would add to your items, and how new Sensors change Voyager rewards.
 
 ## Data sources
 

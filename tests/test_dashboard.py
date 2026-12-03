@@ -8,6 +8,7 @@ def test_no_action_calls_in_dashboard_code():
     src = "".join(p.read_text(encoding="utf-8") for d in ("stellar_dashboard", "relic_planner")
                   for p in (root / d).glob("*.py"))
     src += "".join(p.read_text(encoding="utf-8") for p in (root / "squads").glob("*.py"))
+    src += "".join(p.read_text(encoding="utf-8") for p in (root / "crafts").glob("*.py"))
     for word in ("sendMessage(", ".sendMessage", "Input.dispatch", "Debugger.setBreakpoint", "fetch(", "XMLHttpRequest"):
         assert word not in src
 

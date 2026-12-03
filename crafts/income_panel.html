@@ -1,0 +1,134 @@
+<style>
+.cr-down { color:var(--bad); }
+#ininputs select { width:auto; }
+</style>
+
+<template id="in-view">
+  <div class="card" id="incard">
+    <div class="cr-bar"><h2>Effects</h2><span class="mut" id="ineffect" style="font-size:12px"></span></div>
+    <div class="cr-row" id="ininputs">
+      <label title="Average star value per system. Default = the game's star chances × values (about 24)."><span>Avg Star Value</span><input type="number" id="instar" min="0"></label>
+      <label title="Average bodies per system (each is worth 20)"><span>Avg Bodies</span><input type="number" id="inbodies" min="0" step="0.1"></label>
+      <label title="Light years to the nearest starter system ÷ 2"><span>Distance Bonus</span><input type="number" id="indist" min="0"></label>
+      <div class="cr-sep"></div>
+      <label title="Voyager Reward Bonus upgrade"><span>Reward Bonus % <i id="inrbcur"></i></span><input type="number" id="inrb" min="0"></label>
+      <label title="Voyager Reward Boost tech: 2 × its level"><span>Voyager Tech % <i id="intechcur"></i></span><input type="number" id="intech" min="0"></label>
+      <label title="Owl pet level if equipped, else 0"><span>Owl % <i id="inowlcur"></i></span><input type="number" id="inowl" min="0"></label>
+      <label class="ck" title="Premium: +10%"><input type="checkbox" id="inprem"> Premium</label>
+      <label title="Everything else multiplied together as one %: crystal base, Exploring Dungeon, Xenobiology, station, PvP tiles, Cosmic Dust catalysts"><span>Other Bonus %</span><input type="number" id="inother" min="0"></label>
+      <div class="cr-sep"></div>
+      <label title="Scan Reward Boost mod on your equipped Engine: +10% if it is the only mod, +5% if one of two"><span>Engine Scan Mod <i id="inengcur"></i></span><select id="ineng"></select></label>
+      <label title="Scan Reward Boost mod on your equipped Sensors"><span>Equipped Sensors Mod <i id="insencur"></i></span><select id="insen"></select></label>
+      <label title="Scan Reward Boost mod you would pick on the new Sensors"><span>New Sensors Mod</span><select id="innew"></select></label>
+    </div>
+    <div id="inout" style="margin-top:8px"></div>
+    <p class="cr-foot" id="infoot"></p>
+  </div>
+</template>
+
+<script>
+(() => {
+const {$, esc, nf} = SD;
+// Lives in the Crafting tab, right under the craft table (above Your Items), and uses its inputs and rows.
+const crTab = document.querySelector("[data-view=crafts] .cr");
+crTab.insertBefore(document.getElementById("in-view").content.cloneNode(true), crTab.lastElementChild);
+
+// Star chances (%) and values in the game: the default Avg Star Value.
+const STARS = [[.3, 300], [.51, 280], [.74, 200], [1.11, 150], [2.7, 80], [4.41, 50], [6.11, 40], [10.52, 30], [15.93, 20], [18.83, 10], [38.84, 10]];
+const AVG_STAR = STARS.reduce((a, [c, v]) => a + c * v, 0) / STARS.reduce((a, [c]) => a + c, 0);
+// What each item type changes. Only Sensors (Exploration rewards) is modelled so far; the others are greyed out.
+const MODELS = {weapon: null, shield: null, engine: null, laser: null, probes: null, sensors: "Exploration rewards: Voyager Dust and Atlas Credits per jump"};
+const LABELS = {weapon: "Weapon", shield: "Shield", engine: "Engine", sensors: "Sensors", laser: "Laser", probes: "Probes"};
+const MODS = [[0, "None"], [5, "+5% (one of two)"], [10, "+10% (only mod)"]];
+const modOf = it => { const b = (it && it.bonuses) || []; return !b.includes("Scan reward boost") ? 0 : b.length === 1 ? 10 : 5; };
+const fmt = x => nf.format(Math.round(x));
+const money = x => x >= 1e9 ? `${(x / 1e9).toFixed(2)}B` : x >= 1e6 ? `${(x / 1e6).toFixed(2)}M` : fmt(x);
+const store = (k, v) => v === undefined ? localStorage.getItem("sd-income-" + k) : localStorage.setItem("sd-income-" + k, v);
+const num = id => { const x = Number($(id).value); return Number.isFinite(x) ? x : 0; };
+
+let type = "sensors", primed = false;
+const ROWS = ["Lowest", "Your Roll", "Highest"];
+
+["ineng", "insen", "innew"].forEach(id => $(id).innerHTML = MODS.map(([v, l]) => `<option value="${v}">${l}</option>`).join(""));
+// Saved per browser: the averages you set stay between visits.
+$("instar").value = store("star") ?? AVG_STAR.toFixed(1);
+$("inbodies").value = store("bodies") ?? 5;
+$("indist").value = store("dist") ?? 0;
+$("inother").value = store("other") ?? 0;
+
+function render() {
+  const o = SD.craftOptions;
+  if (o) type = o.type;
+  const on = !!MODELS[type];
+  // Nothing hides or moves: for item types without a model yet the inputs are greyed out.
+  $("ineffect").textContent = on ? `· ${MODELS[type]}` : `· ${LABELS[type]}: not modelled yet`;
+  $("ininputs").classList.toggle("cr-off", !on);
+  $("ininputs").querySelectorAll("input, select").forEach(i => i.disabled = !on);
+  if (!o || !on) {
+    $("inout").innerHTML = `<p class="sub">${o ? `What ${LABELS[type]} changes isn't modelled yet.` : "Waiting for the craft table."}</p>`;
+    $("infoot").textContent = "\u00a0"; return;
+  }
+  // Voyager reward per jump (game formula): dust = base × 3.5 × bonuses^0.6, credits = 1,000 × dust.
+  const base = num("instar") + num("inbodies") * 20 + num("indist");
+  const rest = (1 + num("inrb") / 100) * (1 + num("intech") / 100) * (1 + num("inowl") / 100)
+    * ($("inprem").checked ? 1.1 : 1) * (1 + num("inother") / 100);
+  const eng = Number($("ineng").value), oldMods = eng + Number($("insen").value), newMods = eng + Number($("innew").value);
+  const dustOf = (value, mods) => base * 3.5 * Math.pow(rest * (1 + (value / 100 + mods) / 100), 0.6);
+  const own = o.own, d0 = own ? dustOf(own.value, oldMods) : null;
+  // Same layout as the Crafting table: fixed rows, and Crafted / + Anomaly Now / + Anomaly What-If groups.
+  const dash = `<td class="n">–</td><td class="n">–</td><td class="n">–</td>`;
+  const group = (value, mods, first, dim) => {
+    const d = dustOf(value, mods), g = d0 == null ? null : (d - d0) * 1000, c = dim ? " cr-dim" : "";
+    return `<td class="n hl${first ? "" : " gl"}${c}">${fmt(value)}</td><td class="n${c}">${fmt(d)}</td><td class="n hl${c}">${money(d * 1000)}</td>`
+      + `<td class="n ${g != null && g < 0 ? "cr-down" : "cr-up"}${c}">${g == null ? "–" : `${g >= 0 ? "+" : ""}${money(g)}`}</td>`;
+  };
+  let ownRow;
+  if (!own) ownRow = `<tr class="cr-off"><td>Equipped <span class="mut">none read</span></td>${(dash + '<td class="n"></td>').repeat(3)}</tr>`;
+  else {
+    const can = own.rarity === "legendary" && !own.pvp && !own.anomaly && own.crafted !== false;
+    const tag = `Equipped <span class="mut">Lvl ${own.level}${own.pvp ? " Enhanced" : ""}${own.anomaly ? " · Has Anomaly" : can ? "" : " · Anomaly not allowed"}</span>`;
+    const lvlOwn = own.level, add = b => Math.ceil(own.value + 10 * lvlOwn * 2 * ((30 + o.craft) / 100 + b / 1000));
+    ownRow = own.anomaly
+      ? `<tr><td>${tag}</td>${dash}<td class="n"></td>${group(own.value, oldMods, false)}<td class="n gl"></td><td class="n"></td><td class="n"></td><td class="n"></td></tr>`
+      : `<tr><td>${tag}</td>${group(own.value, oldMods, true)}${group(add(o.boostNow), oldMods, false, !can)}${group(add(o.boostIf), oldMods, false, !can)}</tr>`;
+  }
+  const rows = ROWS.map(r => {
+    const row = o.rows.find(x => x.name === r), off = !row || row.off, first = r === "Lowest" ? ' style="border-top:2px solid var(--axis)"' : "";
+    if (off) return `<tr class="cr-off"${first}><td>Crafted ${r}</td>${(dash + '<td class="n"></td>').repeat(3)}</tr>`;
+    const dim = !o.anomalyOk;
+    return `<tr${first}><td>Crafted ${r}</td>${group(row.crafted, newMods, true)}${group(row.now, newMods, false, dim)}${group(row.whatif, newMods, false, dim)}</tr>`;
+  }).join("");
+  const head = (label, cost) => `<th class="grp gl" colspan="4">${label} <span class="mut">${money(cost)}</span></th>`;
+  const sub = first => `<th class="n${first ? "" : " gl"}">${esc(o.valueName)}</th><th class="n">Dust / Jump</th><th class="n">Credits / Jump</th><th class="n">vs Equipped</th>`;
+  $("inout").innerHTML = `<table class="cr-t cr-fixed"><colgroup><col style="width:22%">${"<col>".repeat(12)}</colgroup>
+    <tr><th></th><th class="grp" colspan="4"></th>${head("+ Anomaly Now", o.costNow)}${head("+ Anomaly What-If", o.costIf)}</tr>
+    <tr><th></th>${sub(true)}${sub(false)}${sub(false)}</tr>${ownRow}${rows}</table>`;
+  $("infoot").textContent = `Per jump to a new system: base = Avg Star + Avg Bodies × 20 + Distance Bonus = ${fmt(base)}.`
+    + ` Dust = base × 3.5 × bonuses^0.6. Credits = 1,000 × Dust when published (before Squadron tax).`
+    + ` vs Equipped = Credits per jump compared with your equipped item. Anomaly headers: Credits per Anomaly.`
+    + ` Solo Dungeon finds (×2) and the 15% chest aren't counted.`;
+}
+
+function prime() {
+  const o = SD.craftOptions, cur = SD.craftsCur || {};
+  if (primed || !o) return;
+  primed = true;
+  const eqs = cur.equipped || {}, v = cur.voyager || {};
+  const engine = typeof eqs.engine === "object" ? eqs.engine : null, sensors = typeof eqs.sensors === "object" ? eqs.sensors : null;
+  const pick = (id, k, d) => { $(id).value = store(k) ?? d; };
+  pick("ineng", "eng", String(modOf(engine))); pick("insen", "sen", String(modOf(sensors))); pick("innew", "new", $("insen").value);
+  $("inengcur").textContent = engine && engine.bonuses ? `(${modOf(engine) ? "+" + modOf(engine) + "%" : "none"})` : "";
+  $("insencur").textContent = sensors && sensors.bonuses ? `(${modOf(sensors) ? "+" + modOf(sensors) + "%" : "none"})` : "";
+  // Live values from the game API always win: they change as you upgrade.
+  const set = (id, curId, val) => { if (val != null) { $(id).value = val; $(curId).textContent = `(${val})`; } };
+  set("inrb", "inrbcur", v.reward_bonus); set("intech", "intechcur", v.tech); set("inowl", "inowlcur", v.owl);
+  if (v.premium != null) $("inprem").checked = v.premium;
+}
+
+[["instar", "star"], ["inbodies", "bodies"], ["indist", "dist"], ["inother", "other"], ["ineng", "eng"], ["insen", "sen"], ["innew", "new"]]
+  .forEach(([id, k]) => $(id).addEventListener("input", () => { store(k, $(id).value); render(); }));
+["inrb", "intech", "inowl", "inprem"].forEach(id => $(id).addEventListener("input", render));
+(SD.hooks.crafts = SD.hooks.crafts || []).push(() => { prime(); render(); });
+render();
+})();
+</script>

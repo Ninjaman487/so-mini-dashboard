@@ -1,0 +1,252 @@
+<style>
+.cr { font-size:13px; }
+.cr .card { padding:10px 12px; margin-bottom:8px; }
+.cr-bar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.cr-bar h2 { margin:0 6px 0 0 !important; }
+.cr-main { display:flex; gap:14px; align-items:flex-start; margin-top:6px; } .cr-fields { flex:1; min-width:0; }
+.cr-main .cr-row:first-child { margin-top:0; }
+.cr-types { display:grid; grid-template-columns:repeat(2, 1fr); gap:3px; }
+.cr-types .btn { padding:2px 8px; font-size:12.5px; }
+.cr-types .btn[disabled] { opacity:.4; cursor:default; }
+.cr-row { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:flex-end; margin-top:8px; }
+.cr-row label { white-space:nowrap; display:flex; flex-direction:column; gap:1px; font-size:11.5px; color:var(--ink2); }
+.cr-row label i { font-style:normal; color:var(--muted); }
+.cr-row input[type=number], .cr-row select { font:inherit; font-size:13px; color:var(--ink); background:var(--surface);
+  border:1px solid var(--axis); border-radius:6px; padding:2px 5px; width:72px; box-sizing:border-box; }
+.cr-row select { width:96px; }
+.cr-row .ck { flex-direction:row; align-items:center; gap:4px; padding-bottom:3px; }
+.cr-row [hidden] { display:none; }
+.cr-off { opacity:.35; pointer-events:none; }
+.cr-t td.cr-dim { opacity:.35; }
+.cr-t tr.cr-off td { color:var(--muted); }
+.cr-note { min-height:1.3em; }
+.cr-sl { display:flex; align-items:center; gap:6px; flex:1 1 260px; font-size:11.5px; color:var(--ink2); padding-bottom:2px; }
+.cr-sl input { flex:1; min-width:80px; } .cr-sl b { min-width:44px; text-align:right; color:var(--ink); font-variant-numeric:tabular-nums; }
+.cr-sep { width:1px; align-self:stretch; background:var(--grid); }
+.cr table td, .cr table th { padding:3px 6px; }
+.cr-fixed { table-layout:fixed; } .cr-fixed td:first-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.cr-t td.hl { font-weight:650; } .cr-up { color:var(--good); }
+.cr-t th.grp { text-align:center; border-bottom:1px solid var(--grid); color:var(--ink); }
+.cr-t .gl { border-left:1px solid var(--grid); }
+.cr-foot { color:var(--muted); font-size:11.5px; margin:4px 0 0; }
+.cr-note { color:var(--warn); font-size:12px; margin:4px 0 0; }
+.cr details summary { cursor:pointer; font-weight:600; font-size:13.5px; }
+</style>
+
+<template id="cr-view"><div class="cr">
+  <div class="card">
+    <div class="cr-bar"><h2>Crafting What-If</h2>
+      <span style="flex:1"></span><span class="mut" id="crread" style="font-size:12px"></span>
+      <button class="btn" id="crreset" style="padding:2px 8px" title="Put your current levels back in every field">Reset to current</button></div>
+    <div class="cr-main"><div class="cr-types" id="crtypes"></div><div class="cr-fields">
+    <div class="cr-row">
+      <label>Rarity<select id="crrarity"></select></label>
+      <label title="Your level for this item type at craft time"><span id="crlvlname">Item Lvl</span><input type="number" id="crlvl" min="1"></label>
+      <label id="crcraftwrap"><span>Craft Lvl <i id="crcraftcur"></i></span><input type="number" id="crcraft" min="0"></label>
+      <label id="crcatwrap" title="0 if not equipped"><span>Cat <i id="crcatcur"></i></span><input type="number" id="crcat" min="0"></label>
+      <label title="From your Squadron's highest Crafting Dungeon run"><span>Dungeon % <i id="crdungcur"></i></span><input type="number" id="crdung" min="0"></label>
+      <label id="crsquadwrap" title="Only while the Squad Craft Buff is active">Squad Buff %<input type="number" id="crsquad" min="0"></label>
+      <label class="ck"><input type="checkbox" id="crpvp"> Enhanced</label>
+      <label id="crtopwrap" title="Ranking #1 Crafting Level"><span>Top Craft Lvl <i id="crtopcur"></i></span><input type="number" id="crtop" min="0"></label>
+      <div class="cr-sep"></div>
+      <label id="crb1" title="Item Booster level"><span>Booster Lvl <i id="crblvlcur"></i></span><input type="number" id="crblvl" min="0"></label>
+      <label id="crb2"><span>Tier <i id="crbtiercur"></i></span><input type="number" id="crbtier" min="0"></label>
+      <label id="crb3" title="Module Efficiency"><span>Module Eff % <i id="creffcur"></i></span><input type="number" id="creff" min="0"></label>
+      <label id="crb4" title="Hypothetical Item Booster level">What-If Lvl<input type="number" id="crhlvl" min="0"></label>
+      <label id="crb5">What-If Tier<input type="number" id="crhtier" min="0"></label>
+    </div>
+    <div class="cr-row">
+      <div class="cr-sl" id="crsliderwrap" title="Raises the lowest roll; costs Rare Currency">Min slider<input type="range" id="crslider" min="-30" max="0" step="1"><b id="crsliderv"></b><span class="mut" id="crslidercost" style="min-width:120px"></span></div>
+      <div class="cr-sl" id="crrollwrap" title="The bonus % the craft lands on">Your roll<input type="range" id="crroll" step="1"><b id="crrollv"></b></div>
+    </div>
+    </div></div>
+  </div>
+  <div class="card">
+    <div id="crout"></div>
+    <p class="cr-foot" id="crfoot"></p>
+    <p class="cr-note" id="cranomnote"></p></div>
+  <div class="card"><details id="critemsbox"><summary>Your items <span class="count" id="critemscount"></span></summary>
+    <div id="critems" style="margin-top:6px"></div></details></div>
+</div></template>
+
+<script>
+(() => {
+const {$, esc, nf, api} = SD;
+SD.addTab("crafts", "Crafting", "").append(document.getElementById("cr-view").content.cloneNode(true));
+
+// ---- the game's crafting formulas
+const RARITY = {normal: 1, uncommon: 1.1, rare: 1.25, unique: 1.5, epic: 1.75, legendary: 2};
+const BASE = 10, BOOST_COST = 3e8, RARE_MULT = 50;
+// One entry per item type. "level" is the level that becomes the item level at craft.
+// valueName is what the game calls the item value.
+const TYPES = {
+  weapon:  {label: "Weapon",  level: "battling_level",  levelName: "Battling",  on: true, effect: null, valueName: "Damage"},
+  shield:  {label: "Shield",  level: "battling_level",  levelName: "Battling",  on: true, effect: null, valueName: "Defense"},
+  engine:  {label: "Engine",  level: "exploring_level", levelName: "Exploring", on: true, effect: null, valueName: "Travel Boost"},
+  sensors: {label: "Sensors", level: "exploring_level", levelName: "Exploring", on: true, effect: null, valueName: "Scan Boost"},
+  laser:   {label: "Laser",   level: "gathering_level", levelName: "Gathering", on: true, effect: null, valueName: "Damage"},
+  probes:  {label: "Probes",  level: "gathering_level", levelName: "Gathering", on: true, effect: null, valueName: "Gather Boost"},
+};
+const ORDER = Object.keys(TYPES);
+const valueAt = (pct, lvl, rar) => Math.floor(BASE * (1 + pct / 100) * RARITY[rar] * lvl);
+const moduleBoost = (lvl, tier, eff) => Math.floor(lvl * (1 + tier / 100) * (1 + eff / 100));
+const withAnomaly = (v, lvl, craft, boost) => Math.ceil(v + BASE * lvl * 2 * ((30 + craft) / 100 + boost / 1000));
+const rollPct = (v, lvl, rar) => v * 100 / (BASE * RARITY[rar] * lvl) - 100;
+
+let cur = {}, at = null, type = "sensors", loaded = false, sel = null;
+const n = id => { const x = Number($(id).value); return Number.isFinite(x) ? x : 0; };
+const fmt = x => nf.format(Math.round(x));
+const pct = x => `${Number.isInteger(x) ? x : x.toFixed(1)}%`;
+const money = x => x >= 1e9 ? `${(x / 1e9).toFixed(2)}B` : `${(x / 1e6).toFixed(0)}M`;
+
+$("crrarity").innerHTML = Object.keys(RARITY).map(r => `<option value="${r}">${r[0].toUpperCase() + r.slice(1)}</option>`).join("");
+$("crrarity").value = "legendary";
+function paintTypes() {
+  $("crtypes").innerHTML = Object.entries(TYPES).map(([k, t]) =>
+    `<button class="btn" data-t="${k}" aria-pressed="${k === type}" ${t.on ? "" : "disabled title='Coming next'"}>${t.label}</button>`).join("");
+  $("crtypes").querySelectorAll("button").forEach(b => b.onclick = () => { type = b.dataset.t; paintTypes(); fillLevel(); calc(); });
+}
+const curTxt = v => v != null ? `(${v})` : "";
+function fillLevel() {
+  const t = TYPES[type], v = cur[t.level];
+  $("crlvlname").innerHTML = `${t.levelName} Lvl <i>${curTxt(v)}</i>`;
+  if (v != null) $("crlvl").value = v;
+}
+function useCurrent() {
+  sel = null;
+  const set = (id, v) => { if (v != null) $(id).value = v; };
+  fillLevel();
+  set("crcraft", cur.crafting_level); set("crcat", cur.cat_level); set("crdung", cur.dungeon_bonus);
+  if (!$("crsquad").value) $("crsquad").value = 0;
+  const top = cur.top_crafting || {};
+  if (top.level != null) $("crtop").value = top.level; else if (!$("crtop").value) set("crtop", cur.crafting_level);
+  $("crtopcur").textContent = top.level != null ? `(#1 ${top.user || ""})` : "(no ranking read yet)";
+  $("crtopwrap").title = top.level != null ? `#1 Crafting Level from the rankings API: ${top.level} (${top.user || "?"})` : "Ranking #1 Crafting Level: not read from the API yet, so your own level is used";
+  set("creff", cur.module_efficiency);
+  const b = cur.booster || {};
+  set("crblvl", b.level); set("crbtier", b.tier);
+  if (b.level != null) { $("crhlvl").value = b.level + 100; $("crhtier").value = b.tier; }
+  $("crcraftcur").textContent = curTxt(cur.crafting_level);
+  $("crcatcur").textContent = curTxt(cur.cat_level);
+  $("crdungcur").textContent = curTxt(cur.dungeon_bonus);
+  $("crblvlcur").textContent = curTxt(b.level);
+  $("crbtiercur").textContent = curTxt(b.tier);
+  $("creffcur").textContent = curTxt(cur.module_efficiency);
+  $("crslider").value = -30; $("crroll").dataset.touched = "";
+}
+
+function calc() {
+  const rar = $("crrarity").value, lvl = n("crlvl"), craft = n("crcraft"), pvp = $("crpvp").checked;
+  const cat = n("crcat"), dung = n("crdung"), squad = pvp ? 0 : n("crsquad"), top = pvp ? n("crtop") : craft;
+  // Never hide or move anything: fields that don't apply are greyed out and disabled.
+  const off = (id, yes) => { $(id).classList.toggle("cr-off", yes); $(id).querySelectorAll("input").forEach(i => i.disabled = yes); };
+  off("crtopwrap", !pvp); off("crsliderwrap", pvp); off("crrollwrap", pvp); off("crcatwrap", pvp); off("crcraftwrap", pvp);
+  // The Item Booster never takes Enhanced items, so its fields are greyed out too.
+  ["crb1", "crb2", "crb3", "crb4", "crb5"].forEach(id => off(id, pvp)); off("crsquadwrap", pvp);
+  const slider = pvp ? 30 : n("crslider");
+  $("crsliderv").textContent = pct(n("crslider"));
+  $("crslidercost").textContent = `${fmt(Math.abs((30 + n("crslider")) * RARE_MULT * craft * RARITY[rar]))} Rare Currency`;
+  const maxP = 30 + top + dung + squad, minP = Math.min(slider + cat + Math.floor(craft / 2) + dung + squad, maxP);
+  const r = $("crroll");
+  r.min = minP; r.max = maxP;
+  if (!r.dataset.touched) r.value = Math.round((minP + maxP) / 2);
+  const roll = Math.max(minP, Math.min(maxP, Number(r.value)));
+  $("crrollv").textContent = pct(roll);
+
+  const e = n("creff"), bNow = moduleBoost(n("crblvl"), n("crbtier"), e), bIf = moduleBoost(n("crhlvl"), n("crhtier"), e);
+  const shown = b => Math.floor(30 + craft + b / 10);
+  const t = TYPES[type], ef = t.effect ? 1 : 0;
+  if (!(lvl > 0)) { $("crout").innerHTML = `<p class="sub">Enter an item level.</p>`; $("crfoot").textContent = ""; return; }
+  // Enhanced blueprints always craft at one fixed value (the max with the #1 Crafting Level).
+  // The rows never change: for Enhanced, Lowest and Your Roll are greyed out and Highest is the fixed value.
+  const rows = [["Crafted Lowest", minP], ["Crafted Your Roll", roll], ["Crafted Highest", maxP]].map(([name, p], i) => ({name, p, v: valueAt(p, lvl, rar), off: pvp && i < 2}));
+  const vn = esc(t.valueName || "Value");
+  const eh = ef ? `<th class="n">${esc(t.effectName)}</th>` : "";
+  let own = sel && sel.type === type ? sel : (cur.equipped || {})[type];
+  // An older dashboard process sends only the equipped value: find the full item in the list.
+  if (typeof own === "number") own = (cur.items || []).find(i => i.type === type && i.value === own) || null;
+  if (own && !(own.level > 0)) own = null;
+  const ec = v => ef ? `<td class="n">${t.effect(v)}</td>` : "";
+  const ownRow = () => {
+    const dash = `<td class="n">–</td><td class="n">–</td>${ef ? '<td class="n">–</td>' : ""}<td class="n gl">–</td><td class="n">–</td>${ef ? '<td class="n">–</td>' : ""}<td class="n"></td><td class="n gl">–</td><td class="n">–</td>${ef ? '<td class="n">–</td>' : ""}<td class="n"></td>`;
+    if (!own) return `<tr class="cr-off"><td>Equipped <span class="mut">none read</span></td>${dash}</tr>`;
+    const can = own.rarity === "legendary" && !own.pvp && !own.anomaly && own.crafted !== false;
+    const tag = `${sel && own === sel ? "Selected" : "Equipped"} <span class="mut">Lvl ${own.level}${own.pvp ? " Enhanced" : ""}${own.anomaly ? " · Has Anomaly" : can ? "" : " · Anomaly not allowed"}</span>`;
+    // An item that already has an Anomaly can't take another: show it in the "now" column only.
+    if (own.anomaly) return `<tr><td>${tag}</td><td class="n"></td><td class="n"></td>${ef ? '<td class="n"></td>' : ""}
+      <td class="n gl">${pct(Math.floor(rollPct(own.value, own.level, own.rarity)))}</td><td class="n hl">${fmt(own.value)}</td>${ec(own.value)}<td class="n"></td>
+      <td class="n gl"></td><td class="n"></td>${ef ? '<td class="n"></td>' : ""}<td class="n"></td></tr>`;
+    return `<tr><td>${tag}</td>${cells(own.value, own.level, own.rarity, Math.round(rollPct(own.value, own.level, own.rarity)), !can)}</tr>`;
+  };
+  const cells = (v, l, r, base, noAnom = pvp) => {
+    const a = withAnomaly(v, l, craft, bNow), h = withAnomaly(v, l, craft, bIf), d = noAnom ? " cr-dim" : "";
+    return `<td class="n">${base == null ? "" : pct(base)}</td><td class="n hl">${fmt(v)}</td>${ec(v)}
+      <td class="n gl${d}">${pct(Math.floor(rollPct(a, l, r)))}</td><td class="n hl${d}">${fmt(a)}</td>${ec(a)}<td class="n cr-up${d}">+${fmt(a - v)}</td>
+      <td class="n gl${d}">${pct(Math.floor(rollPct(h, l, r)))}</td><td class="n hl${d}">${fmt(h)}</td>${ec(h)}<td class="n cr-up${d}">${h - a >= 0 ? "+" : ""}${fmt(h - a)}</td>`;
+  };
+  const head = (label, b) => `<th class="grp gl" colspan="${3 + ef}">${label} <span class="mut">${fmt(b)}% · ${shown(b)}% · ${money(BOOST_COST * (1 + b / 100))}</span></th>`;
+  $("crout").innerHTML = `<table class="cr-t cr-fixed"><colgroup><col style="width:22%">${"<col>".repeat(2 + ef + 2 * (3 + ef))}</colgroup>
+    <tr><th></th><th></th><th class="grp" colspan="${1 + ef}"></th>${head("+ Anomaly now", bNow)}${head("+ Anomaly What-If", bIf)}</tr>
+    <tr><th></th><th class="n">Bonus</th><th class="n">${vn}</th>${eh}<th class="n gl">Bonus</th><th class="n">${vn}</th>${eh}<th class="n">Gain</th><th class="n gl">Bonus</th><th class="n">${vn}</th>${eh}<th class="n">vs now</th></tr>
+    ${ownRow()}${rows.map(x => `<tr class="${x.off ? "cr-off" : ""}"${x.name === "Crafted Lowest" ? ' style="border-top:2px solid var(--axis)"' : ""}><td>${x.name}</td>${x.off ? `<td class="n">–</td><td class="n">–</td>${ef ? '<td class="n">–</td>' : ""}<td class="n gl">–</td><td class="n">–</td>${ef ? '<td class="n">–</td>' : ""}<td class="n"></td><td class="n gl">–</td><td class="n">–</td>${ef ? '<td class="n">–</td>' : ""}<td class="n"></td>` : cells(x.v, lvl, rar, x.p)}</tr>`).join("")}</table>`;
+  $("crfoot").textContent = `Base (0%) ${fmt(valueAt(0, lvl, rar))}. `
+    + (pvp ? `Enhanced bonus = 30 + Top Crafting Level + Dungeon.`
+           : `Max bonus = 30 + Crafting Level + Dungeon + Squad Buff; min = Slider + Cat + half Crafting Level + Dungeon + Squad Buff, capped at max.`)
+    + ` Anomaly headers: Item Booster boost · Anomaly bonus as the game shows it · Credits per Anomaly.`;
+  const why = [];
+  if (rar !== "legendary") why.push("Legendary");
+  if (pvp) why.push("not Enhanced");
+  $("cranomnote").textContent = why.length ? `The Item Booster only takes items that are ${why.join(" and ")}: Anomaly columns show what it would add if it could.` : "\u00a0";
+
+  // Shared with the Income tab: every result this tab shows, so it can import the ones you pick.
+  SD.craftOptions = {type, label: t.label, valueName: t.valueName || "Value", enhanced: pvp, anomalyOk: !why.length, level: lvl, rarity: rar,
+    costNow: BOOST_COST * (1 + bNow / 100), costIf: BOOST_COST * (1 + bIf / 100), own, boostNow: bNow, boostIf: bIf, craft,
+    rows: rows.map(x => ({name: x.name.replace("Crafted ", ""), off: !!x.off, crafted: x.v,
+      now: withAnomaly(x.v, lvl, craft, bNow), whatif: withAnomaly(x.v, lvl, craft, bIf)}))};
+  (SD.hooks.crafts || []).forEach(f => f(SD.craftOptions));
+}
+
+function paintItems() {
+  const items = (cur.items || []).slice().sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type) || b.value - a.value);
+  $("critemscount").textContent = items.length || "";
+  const bNow = cur.booster ? moduleBoost(cur.booster.level, cur.booster.tier, cur.module_efficiency || 0) : 0;
+  $("critems").innerHTML = items.length ? `<table class="cr-t"><tr><th>Item</th><th class="n">Level</th><th class="n">Value</th>
+    <th class="n">Roll %</th><th>Anomaly</th><th class="n">If Anomaly now</th><th>Effect</th><th></th></tr>${items.map((it, i) => {
+      const t = TYPES[it.type] || {}, can = it.rarity === "legendary" && !it.pvp && !it.anomaly && it.crafted;
+      return `<tr><td>${esc(it.name || it.type)}${it.pvp ? ' <span class="mut">Enhanced</span>' : ""}</td><td class="n">${it.level}</td>
+        <td class="n">${fmt(it.value)}</td><td class="n">${it.anomaly ? "" : pct(Math.round(rollPct(it.value, it.level, it.rarity)))}</td>
+        <td>${it.anomaly ? "yes" : can ? "can add" : "not allowed"}</td>
+        <td class="n">${can ? fmt(withAnomaly(it.value, it.level, cur.crafting_level || 0, bNow)) : ""}</td>
+        <td>${t.effect ? `${t.effect(it.value)} ${esc(t.effectName)}` : ""}</td>
+        <td>${t.on ? `<button class="btn" data-i="${i}" style="padding:0 6px;font-size:12px">Load</button>` : ""}</td></tr>`;
+    }).join("")}</table>` : `<p class="sub">No items read yet (needs the API key).</p>`;
+  $("critems").querySelectorAll("button[data-i]").forEach(b => b.onclick = () => {
+    const it = items[Number(b.dataset.i)];
+    sel = it;
+    type = it.type; paintTypes();
+    $("crlvl").value = it.level; $("crrarity").value = it.rarity; $("crpvp").checked = !!it.pvp;
+    // An Enhanced item rolled the max, so its value tells the #1 crafting level when it was made.
+    if (it.pvp) $("crtop").value = Math.round(rollPct(it.value, it.level, it.rarity)) - 30 - n("crdung");
+    if (!it.anomaly) { $("crroll").dataset.touched = "1"; calc(); $("crroll").value = Math.round(rollPct(it.value, it.level, it.rarity)); }
+    calc();
+  });
+}
+
+async function load(reset) {
+  try {
+    const r = await api("/api/crafts");
+    cur = r.current || {}; at = r.at; SD.craftsCur = cur;
+    $("crread").textContent = at ? `API ${SD.ago(at)}` : "No API read yet";
+  } catch { $("crread").textContent = "Could not read current values"; }
+  if (reset || !loaded) useCurrent();
+  loaded = true; paintItems(); calc();
+}
+
+document.querySelectorAll("[data-view=crafts] input, [data-view=crafts] select").forEach(el =>
+  el.addEventListener("input", () => { if (el.id === "crroll") el.dataset.touched = "1"; calc(); }));
+$("crreset").onclick = () => load(true);
+paintTypes();
+SD.hooks.show.push(t => { if (t === "crafts") load(false); });
+SD.craftsLoad = () => loaded ? Promise.resolve() : load(false);
+})();
+</script>
