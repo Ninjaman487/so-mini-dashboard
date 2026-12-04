@@ -127,7 +127,7 @@ def main(argv=None) -> int:
         print(f"note: {err}", file=sys.stderr)
 
     start = F.starting_level(stats.get("recent_clears"), stats.get("highest_cleared"))
-    model = check_logs(data.get("logs") or [])
+    model = check_logs(data.get("logs") or [], (data.get("stats") or {}).get("reward_boost") or 0)
     if a.upgrades:
         return show_upgrades(data, stats, start, model)
     picks = evaluate(stats, data.get("dungeons") or [], model, start, data.get("powerups") or {},

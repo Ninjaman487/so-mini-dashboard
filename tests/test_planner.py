@@ -190,3 +190,22 @@ def test_read_without_stats_keeps_the_last_ones():
     fresh = {"now": 300, "stats": {"a": 2}}
     keep_stats(fresh, new)
     assert fresh["stats_at"] == 300
+
+
+def test_next_clears_keeps_the_last_six():
+    from relic_planner.planner import next_clears
+    assert next_clears([73, 73, 75, 73, 74, 73], 74) == [73, 75, 73, 74, 73, 74]
+    assert next_clears([70, 71], 72) == [70, 71, 72]
+    assert next_clears(None, 5) == [5]
+
+
+def test_reward_boost_adds_to_the_reward_bonus_and_old_logs_still_match():
+    from relic_planner.relic_model import check_logs, relics_for_level
+    assert relics_for_level(74, 43, 6) == int(2.2 * 74 * 1.49)
+    lvl = lambda n, got: {"level": n, "steps": [{"type": "boss", "status": "cleared"}],
+                          "rewards": {"dungeon_relics": got}}
+    old = {"reward_modifier": 40, "steps": [lvl(62, relics_for_level(62, 40))]}
+    new = {"reward_modifier": 40, "steps": [lvl(63, relics_for_level(63, 40, 6))]}
+    m = check_logs([old, new], 6)
+    assert (m.checked, m.matched, m.boost_checked) == (2, 2, 1)
+    assert "not seen in a log yet" in check_logs([old], 6).describe()

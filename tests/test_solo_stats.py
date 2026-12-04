@@ -39,8 +39,10 @@ def test_solo_stats_follow_the_game_formulas():
     assert s["hp"] == int(500 * 1.1 * 2 * 1.1 * 1.1)
     assert s["explore"] == 250 * 2
     assert s["craft"] == int(100 * (1 + 2200 / 1e3) * (1 + 1000 / 1e4) * 1.1)  # parts 2200; Craftron 100 * 5 * 2
+    # A run's gather leaves out the Gathering page bonuses; the page figure adds them:
     # Amplifier 10 + reputation 10 + companions 5 + battlefield 15 + subscription 10 + catalyst 10 + 5
-    assert abs(s["gather"] - 500 * 2 * 3 * 1.2 * 1.5 * 1.65) < 1e-6
+    assert s["gather"] == int(500 * 2 * 3 * 1.2 * 1.5)
+    assert abs(s["page_gather"] - 500 * 2 * 3 * 1.2 * 1.5 * 1.65) < 1e-6
     assert s["radiationProt"] == {"battling": 20, "gathering": 0, "crafting": 0, "exploring": 10}
     assert s["weakness"] == {"energy": 15, "electromagnetic": 0, "explosive": 0, "incendiary": 0,
                              "kinetic": 30, "chemical": 15}
@@ -50,7 +52,7 @@ def test_solo_stats_follow_the_game_formulas():
 
 
 def test_missing_inputs_give_none_not_a_guess():
-    s = solo_stats_from_user({k: v for k, v in USER.items() if k != "battlefield"})
+    s = solo_stats_from_user({k: v for k, v in USER.items() if k != "droids"})
     assert s["gather"] is None and s["damage"] is not None
     assert solo_stats_from_user({"dungeons": {}}) is None
     assert dungeon_level_bonus(0) == 0 and dungeon_level_bonus(12) == 25 + 20 + 6
@@ -61,9 +63,9 @@ def test_api_stats_need_every_stat():
     keep_stats(full, None)
     assert full["stats_computed"] and full["stats_at"] == 10 and "stats_api" not in full
     assert stats_note(full) == "Solo stats worked out from the game API"
-    partial = dict(solo_from_user({k: v for k, v in USER.items() if k != "battlefield"}), now=20)
+    partial = dict(solo_from_user({k: v for k, v in USER.items() if k != "droids"}), now=20)
     keep_stats(partial, None)
     assert not partial.get("stats") and "stats_api" not in partial
-    later = dict(solo_from_user({k: v for k, v in USER.items() if k != "battlefield"}), now=30)
+    later = dict(solo_from_user({k: v for k, v in USER.items() if k != "droids"}), now=30)
     keep_stats(later, full)                       # a read without stats keeps the last ones
     assert later["stats"] == full["stats"] and later["stats_at"] == 10

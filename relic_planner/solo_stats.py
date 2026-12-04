@@ -1,12 +1,13 @@
 """Solo dungeon stats worked out from the game API's /user answer.
 
-Same numbers the game's Dungeons page shows (DungeonStore.soloPlayerStats), computed the way the
-server does: no rounding until the end, damage, HP, craft and explore floored there, gather not.
-Squadron battlefield tile boosts are left out, as the server leaves them out.
+Computed the way a run uses them: no rounding until the end, then floored. Squadron battlefield
+tile boosts are left out, as runs leave them out.
 
-Gather also takes the bonuses the Gathering page lists under Resources, added together: squadron
-Amplifier, Reputation, squadron dungeon level, icy base, Companions, Battlefield, Subscription and
-gathering-yield catalysts. Global boosts are not part of it, and the Dog is a multiplier of its own.
+Gather is the figure a run actually uses: laser + probes, Technology drop rates, droids, Dog and
+Dungeon Setup, floored. The game's Dungeons page shows more, because it also adds the bonuses the
+Gathering page lists under Resources (squadron Amplifier, Reputation, squadron dungeon level, icy
+base, Companions, Battlefield, Subscription and gathering-yield catalysts). Runs ignore those, as
+logged runs show. That page figure is kept as page_gather.
 """
 from __future__ import annotations
 
@@ -92,6 +93,37 @@ def gathering_bonus(user: dict) -> float | None:
             + catalyst_bonus(user.get("ship") or {}, "gathering_yield", CATALYST_BASE_GATHERING_YIELD))
 
 
+def _gather_exact(user: dict) -> float | None:
+    ship, sk, dn = user.get("ship") or {}, user.get("skills") or {}, user.get("dungeons") or {}
+    gather = _setup(dn, "gathering", "gather", _num(sk, "dungeon_gather_boost"))
+    drop = [_num(sk, "gathering_rare_base_drop"), _num(sk, "gathering_common_base_drop")]
+    laser, probes = _num(ship, "laser", "value"), _num(ship, "probes", "value")
+    droids = user.get("droids")
+    if not gather or None in drop or laser is None or probes is None or not isinstance(droids, list):
+        return None
+    return (laser + probes) * (1 + sum(drop) / 100) * len(droids) * _pet(user, "Dog") * gather
+
+
+def run_gather(user: dict) -> int | None:
+    """Gather per round in a solo run (no Gathering page bonuses)."""
+    g = _gather_exact(user) if isinstance(user, dict) else None
+    return None if g is None else math.floor(g)
+
+
+def use_run_gather(stats: dict | None, user: dict | None) -> None:
+    """Swap the Dungeons page's gather for the one a run uses, and add the reward boost.
+    The page figure is kept as page_gather."""
+    if not isinstance(stats, dict) or not isinstance(user, dict):
+        return
+    g = run_gather(user)
+    if g is not None and stats.get("gather") is not None:
+        stats.setdefault("page_gather", stats["gather"])
+        stats["gather"] = g
+    boost = _num(user.get("skills") or {}, "dungeon_reward_boost")
+    if boost is not None:
+        stats["reward_boost"] = boost
+
+
 def _weakness(ship: dict) -> dict:
     out = dict.fromkeys(WEAKNESS_TYPES, 0)
     for slot in ("weapon", "shield"):
@@ -145,13 +177,13 @@ def solo_stats_from_user(user: dict) -> dict | None:
         out["craft"] = math.floor(level * (1 + sum(values) / 1e3) * (1 + craftron / 1e4)
                                   * _pet(user, "Cat") * craft)
 
-    gather = _setup(dn, "gathering", "gather", _num(sk, "dungeon_gather_boost"))
-    drop = [_num(sk, "gathering_rare_base_drop"), _num(sk, "gathering_common_base_drop")]
-    droids, bonus = user.get("droids"), gathering_bonus(user)
-    if (gather and None not in drop and val("laser") is not None and val("probes") is not None
-            and isinstance(droids, list) and bonus is not None):
-        out["gather"] = ((val("laser") + val("probes")) * (1 + sum(drop) / 100) * len(droids)
-                         * _pet(user, "Dog") * gather * (1 + bonus / 100))
+    out["gather"] = run_gather(user)
+    bonus = gathering_bonus(user)
+    if out["gather"] is not None and bonus is not None:
+        out["page_gather"] = _gather_exact(user) * (1 + bonus / 100)
+    boost = _num(sk, "dungeon_reward_boost")
+    if boost is not None:
+        out["reward_boost"] = boost
 
     out["radiationProt"] = {a: (_num(dn, a, "radiation_prot") or 0) * 10 for a in ACTIVITIES}
     out["weakness"] = _weakness(ship)

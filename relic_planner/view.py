@@ -45,7 +45,7 @@ def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
         out["why"] = "Your solo dungeon stats are not in the game API data yet."
         return out
     start = F.starting_level(stats.get("recent_clears"), stats.get("highest_cleared"))
-    model = check_logs(data.get("logs") or [])
+    model = check_logs(data.get("logs") or [], stats.get("reward_boost") or 0)
     owned = data.get("powerups") or {}
     picks = evaluate(stats, data.get("dungeons") or [], model, start, owned, now=data.get("now") or time.time(),
                      max_here=max_here, max_station=max_station)
@@ -78,7 +78,8 @@ def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
     out.update({
         "start_level": start, "entry_cost": F.entry_cost(start), "runs_done": runs_done,
         "runs_known": data.get("daily_runs") is not None,
-        "runs_max": F.SOLO_MAX_DAILY_RUNS, "relics_held": data.get("relics"), "entrances": rows,
+        "runs_max": F.SOLO_MAX_DAILY_RUNS, "relics_held": data.get("relics"),
+        "reward_boost": stats.get("reward_boost"), "entrances": rows,
         "plan_relics": round(sum(st.pick.relics for st in seq)),
         "plan": [{"system": _name(st.pick.dungeon), "access": st.pick.access, "start_level": st.start_level,
                   "next_start": st.next_start, "relics": round(st.pick.relics), "levels": len(st.pick.run.levels_cleared),
