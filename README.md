@@ -31,14 +31,17 @@ and replace the old one. Your saved history is kept.
 - **Dungeons**: the solo dungeon entrances that pay the most relics today and an upgrade what-if, from the game API.
 - **Squad Bonuses**: what every squadron gives its members, by source.
 - **Crafting**: what a craft is worth at your levels, what an anomaly would add to your items, and how new Sensors change Voyager rewards.
+- **Map**: the galaxy with toggles for the Starter systems, your squadron's Space Stations and their range, every other
+  squadron's Space Stations, this week's Squad Dungeon entrances and your ship, with how far each entrance is from your
+  nearest station.
 
 ## Data sources
 
 The dashboard reads the official read-only game API (the Steam game's API) with your personal key, every
 30 minutes, and nothing else from the game. It works the same whether you play in the Steam app or in a browser.
 It reads your account (resources, lab queue, skills, pets), solo dungeon entrances (with which ones you ran, where
-you are, your stations and wallet), your Dungeon Setup and solo stats, market prices, the minigame rankings and
-your squadron.
+you are, your stations and wallet), your Dungeon Setup and solo stats, market prices, the minigame rankings,
+your squadron, every squadron's Space Stations and this week's Squad Dungeon entrances.
 
 The API does not give everything the game shows:
 
