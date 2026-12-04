@@ -117,7 +117,8 @@ def builtin_addons() -> list:
     from relic_planner.dashboard import DungeonsAddon
     from squads.squads import SquadsAddon
     from crafts.crafts import CraftsAddon
-    return [DungeonsAddon(), SquadsAddon(), CraftsAddon()]
+    from galaxymap.galaxymap import MapAddon
+    return [DungeonsAddon(), SquadsAddon(), CraftsAddon(), MapAddon()]
 
 
 def main(argv=None, addons=()):

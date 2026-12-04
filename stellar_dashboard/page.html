@@ -130,14 +130,14 @@ body.compact header { gap:8px; margin-bottom:8px; }
 
   <div id="main">
     <div class="seg" role="tablist" id="tabs">
-      <button data-tab="overview" aria-pressed="true">Overview</button>
-      <button data-tab="resources" aria-pressed="false">Resources</button>
-      <button data-tab="lab" aria-pressed="false">Lab</button>
+      <button data-tab="overview" aria-pressed="false" hidden>Overview</button><!-- hidden for now: see HIDDEN_TABS -->
+      <button data-tab="resources" aria-pressed="true">Resources</button>
+      <button data-tab="lab" aria-pressed="false" hidden>Lab</button>
       <button data-tab="market" aria-pressed="false">Market</button>
       <button data-tab="progress" aria-pressed="false" id="progtab" hidden>Progress</button><!-- off for now: needs the in-game Minigames Leaderboard page; see GameReader.PROGRESS_TAB -->
     </div>
 
-    <section data-view="overview">
+    <section data-view="overview" hidden>
       <div class="card" id="needcard">
         <h2>Needs you <span class="count" id="needcount"></span></h2>
         <div class="needs" id="needs"></div>
@@ -156,7 +156,7 @@ body.compact header { gap:8px; margin-bottom:8px; }
       </div>
     </section>
 
-    <section data-view="resources" hidden>
+    <section data-view="resources">
       <div class="cols">
         <div class="card"><h2>Currencies and resources</h2>
           <div class="tools"><label class="inline">Sort <select id="ressort">
@@ -261,9 +261,10 @@ function setCompact(on) { document.body.classList.toggle("compact", on); $("comp
 setCompact(localStorage.getItem("sd-compact") === "1");
 $("compact").onclick = () => setCompact(!document.body.classList.contains("compact"));
 const hooks = {tick: [], show: [], needs: [], boardRows: []};   // (S) · (tab) · (add, S) · (boardKey, S) -> [[label, html]]
-let tab = localStorage.getItem("sd-tab") || "overview";
+const HIDDEN_TABS = new Set(["overview", "lab"]), FIRST_TAB = "resources";   // built-in tabs kept on the page (still rendered) but not shown
+let tab = localStorage.getItem("sd-tab") || FIRST_TAB;
 function showTab(t) {
-  if (!document.querySelector(`[data-view="${t}"]`)) t = "overview";
+  if (HIDDEN_TABS.has(t) || !document.querySelector(`[data-view="${t}"]`)) t = FIRST_TAB;
   tab = t; localStorage.setItem("sd-tab", t);
   document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-pressed", b.dataset.tab === t));
   document.querySelectorAll("[data-view]").forEach(s => s.hidden = s.dataset.view !== t);
@@ -626,7 +627,7 @@ function renderConn() {
 async function tick() {
   try { S = await api("/api/state"); } catch { $("conn").innerHTML = `<span class="dot bad"></span><span>Dashboard server stopped</span>`; return; }
   $("progtab").hidden = !S.progress_tab;
-  if (!S.progress_tab && tab === "progress") showTab("overview");
+  if (!S.progress_tab && tab === "progress") showTab(FIRST_TAB);
   renderConn(); renderSources(); renderNeeds(); renderResources(); renderLab(); renderMarket(); renderSkills(); renderAccount();
   if (tab === "progress") renderProgress();
   for (const f of hooks.tick) f(S);

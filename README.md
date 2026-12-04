@@ -1,6 +1,6 @@
 # SO Mini Dashboard
 
-It shows your resources, lab queues, market prices, skills, leaderboards and the best solo dungeons to run today.
+It shows your resources, market prices, leaderboards and the best solo dungeons to run today.
 
 It never performs any action in game.
 
@@ -24,23 +24,24 @@ and replace the old one. Your saved history is kept.
 
 ## Tabs
 
-- **Overview**: what needs you now, running lab queues, skills and resource value.
 - **Resources**: every currency, resource and material, with change per hour and value.
-- **Lab**: every building's queue and finish time.
 - **Market**: best buy and sell price, spread and trend for every resource, from the game API every hour.
 - **Progress** (off for now): net worth, income per hour and the minigame leaderboards. Its wave, kill and time
   details are not in the game API. It comes back by setting `GameReader.PROGRESS_TAB = True`.
 - **Dungeons**: the solo dungeon entrances that pay the most relics today and an upgrade what-if, from the game API.
 - **Squad Bonuses**: what every squadron gives its members, by source.
 - **Crafting**: what a craft is worth at your levels, what an anomaly would add to your items, and how new Sensors change Voyager rewards.
+- **Map**: the galaxy with toggles for the Starter systems, your squadron's Space Stations and their range, every other
+  squadron's Space Stations, this week's Squad Dungeon entrances and your ship, with how far each entrance is from your
+  nearest station.
 
 ## Data sources
 
 The dashboard reads the official read-only game API (the Steam game's API) with your personal key, every
 30 minutes, and nothing else from the game. It works the same whether you play in the Steam app or in a browser.
 It reads your account (resources, lab queue, skills, pets), solo dungeon entrances (with which ones you ran, where
-you are, your stations and wallet), your Dungeon Setup and solo stats, market prices, the minigame rankings and
-your squadron.
+you are, your stations and wallet), your Dungeon Setup and solo stats, market prices, the minigame rankings,
+your squadron, every squadron's Space Stations and this week's Squad Dungeon entrances.
 
 The API does not give everything the game shows:
 
@@ -49,7 +50,7 @@ The API does not give everything the game shows:
 - the start level is worked out from your highest clear (the game uses your recent clears);
 - there are no solo dungeon logs, so no relic tracker or replays;
 - the minigame rankings give score and rank only, without wave, kill and time details;
-- the lab queue does not say which building each queue belongs to, so the Lab tab lists them as Lab queue 1, 2, ...
+- the lab queue does not say which building each queue belongs to;
 
 To add your key: in the game open **Profile > API Key > Generate**, then in the dashboard press **API**, paste it and
 press **Save key**. It reads the Steam game's API (steamapi.stellarodyssey.app), so use the key from your Steam account.

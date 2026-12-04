@@ -105,9 +105,12 @@ class PlanStep:
     next_start: int        # start level of the run after this one (estimate)
 
 
+RECENT_CLEARS_KEPT = 6
+
+
 def next_clears(recent: list[int] | None, highest_reached: int) -> list[int]:
-    """Recent clears after a run (an estimate)."""
-    return list(recent or []) + [highest_reached]
+    """Recent clears after a run: the game keeps the last 6, the new clear included."""
+    return (list(recent or []) + [highest_reached])[-RECENT_CLEARS_KEPT:]
 
 
 def sequential_plan(stats: dict, dungeons: list[dict], model: RelicModel, runs_left: int,

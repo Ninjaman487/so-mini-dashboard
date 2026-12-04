@@ -1,0 +1,259 @@
+<style>
+.gmap-bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.gmap-toggles { display:flex; gap:6px 18px; flex-wrap:wrap; align-items:center; margin:8px 0 10px; }
+.gmap-toggles label { display:inline-flex; gap:6px; align-items:center; font-size:13px; white-space:nowrap; cursor:pointer; }
+.gmap-toggles label.off { opacity:.45; cursor:default; }
+.gmap-toggles .sw { width:10px; height:10px; border-radius:50%; display:inline-block; }
+.gmap-wrap { position:relative; height:640px; border-radius:10px; overflow:hidden; border:1px solid var(--ring); background:#070b16; }
+.gmap-wrap canvas { position:absolute; inset:0; width:100%; height:100%; cursor:grab; touch-action:none; }
+.gmap-wrap canvas.drag { cursor:grabbing; }
+.gmap-zoom { position:absolute; right:10px; top:10px; display:flex; flex-direction:column; gap:4px; }
+.gmap-zoom button { width:30px; height:30px; padding:0; font-size:16px; line-height:1; }
+.gmap-tip { position:absolute; pointer-events:none; background:rgba(10,14,28,.94); color:#eef; border:1px solid rgba(255,255,255,.18);
+  border-radius:8px; padding:6px 9px; font-size:12px; line-height:1.45; white-space:nowrap; visibility:hidden; z-index:2; }
+.gmap-coord { position:absolute; left:10px; bottom:8px; font:12px ui-monospace,Consolas,monospace; color:#aab3cc; height:16px; }
+.gmap-scroll { overflow:auto; max-height:380px; }
+.gmap-t { width:100%; border-collapse:collapse; }
+.gmap-t th { position:sticky; top:0; background:var(--surface); z-index:1; }
+.gmap-t td, .gmap-t th { padding:5px 6px; font-size:13px; text-align:left; white-space:nowrap; }
+.gmap-t td.n, .gmap-t th.n { text-align:right; font-variant-numeric:tabular-nums; }
+.gmap-t tbody tr { cursor:pointer; } .gmap-t tbody tr:hover td { background:var(--wash); }
+.gmap-t .ok { color:var(--good); font-weight:600; } .gmap-t .no { color:var(--bad); font-weight:600; }
+.gmap-two { display:grid; grid-template-columns:minmax(300px,1fr) minmax(300px,1fr); gap:10px; }
+@media (max-width: 900px) { .gmap-two { grid-template-columns:1fr; } }
+</style>
+
+<template id="gmap-view">
+  <div class="card">
+    <div class="gmap-bar"><h2 style="flex:1">Map</h2>
+      <span class="mut" id="gmapread"></span></div>
+    <div id="gmapmsg"></div>
+    <div class="gmap-toggles">
+      <label id="gmaplblstarters"><input type="checkbox" id="gmapshowstarters"><span class="sw" style="background:#FFD700"></span>Starter systems</label>
+      <label id="gmaplblstations"><input type="checkbox" id="gmapshowstations"><span class="sw" style="background:#4FC3F7"></span>Squadron Space Stations <span class="mut" id="gmapnstations"></span></label>
+      <label id="gmaplblrange"><input type="checkbox" id="gmapshowrange"><span class="sw" style="background:rgba(79,195,247,.35);border:1px solid #4FC3F7"></span>Station range</label>
+      <label id="gmaplblothers"><input type="checkbox" id="gmapshowothers"><span class="sw" style="background:#FF5252"></span>Other squadrons' Space Stations <span class="mut" id="gmapnothers"></span></label>
+      <label id="gmaplbldungeons"><input type="checkbox" id="gmapshowdungeons"><span class="sw" style="background:#FF6B35"></span>Squad Dungeon entrances <span class="mut" id="gmapndungeons"></span></label>
+      <label id="gmaplblship"><input type="checkbox" id="gmapshowship"><span class="sw" style="background:#fff"></span>My ship</label>
+      <label id="gmaplbllabels"><input type="checkbox" id="gmapshowlabels">Names</label>
+    </div>
+    <div class="gmap-wrap" id="gmapwrap">
+      <canvas id="gmapcanvas"></canvas>
+      <div class="gmap-zoom"><button class="btn" id="gmapzin" title="Zoom in">+</button><button class="btn" id="gmapzout" title="Zoom out">−</button><button class="btn" id="gmapfit" title="Whole galaxy">⤢</button></div>
+      <div class="gmap-coord" id="gmapcoord"></div>
+      <div class="gmap-tip" id="gmaptip"></div>
+    </div>
+    <p class="sub" style="margin:6px 0 0">Drag to pan, scroll to zoom, click a row below to jump to it. 1 map unit = 10 ly. Station range = 100 ly + 10 ly per Range level.
+      From the game API: your stations and ship every 30 minutes, other stations and the entrances every 6 hours.</p>
+  </div>
+  <div class="gmap-two">
+    <div class="card"><h2>Squad Dungeon entrances <span class="count" id="gmapentsub"></span></h2>
+      <div class="gmap-scroll" id="gmapents"></div></div>
+    <div class="card"><h2>Squadron Space Stations <span class="count" id="gmapstsub"></span></h2>
+      <div class="gmap-scroll" id="gmapstations"></div></div>
+  </div>
+</template>
+
+<script>
+(() => {
+const {$, esc, num, dur, api, hooks} = SD;
+SD.addTab("map", "Map", "").append(document.getElementById("gmap-view").content.cloneNode(true));
+const C = {starter:"#FFD700", station:"#4FC3F7", other:"#FF5252", dungeon:"#FF6B35", ship:"#FFFFFF"};
+const TOGGLES = ["starters", "stations", "range", "others", "dungeons", "ship", "labels"];
+const show = {};
+for (const k of TOGGLES) {
+  const saved = localStorage.getItem("gmap-" + k);
+  show[k] = saved == null ? true : saved === "1";
+  $("gmapshow" + k).checked = show[k];
+  $("gmapshow" + k).onchange = () => { show[k] = $("gmapshow" + k).checked; localStorage.setItem("gmap-" + k, show[k] ? "1" : "0"); paintToggles(); draw(); };
+}
+let V = null, busy = false, at = 0;
+const cv = $("gmapcanvas"), ctx = cv.getContext("2d"), wrap = $("gmapwrap"), tip = $("gmaptip");
+let W = 0, H = 0, dpr = 1, view = null, moved = false;   // moved: the user panned or zoomed, so a resize keeps the view     // view: {cx, cy, s} map centre and pixels per map unit
+const lo = () => (V && V.bounds ? V.bounds[0] : 1), hi = () => (V && V.bounds ? V.bounds[1] : 7000);
+const fit = () => { const span = hi() - lo(); view = {cx:(lo() + hi()) / 2, cy:(lo() + hi()) / 2, s:Math.min(W, H) / (span * 1.04)}; };
+const toX = x => W / 2 + (x - view.cx) * view.s, toY = y => H / 2 - (y - view.cy) * view.s;
+const fromX = px => view.cx + (px - W / 2) / view.s, fromY = py => view.cy - (py - H / 2) / view.s;
+const lyFmt = v => v == null ? "–" : num(Math.round(v)) + " ly";
+
+function resize() {
+  const r = wrap.getBoundingClientRect();
+  if (!r.width) return;
+  dpr = window.devicePixelRatio || 1; W = r.width; H = r.height;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  if (!view || !moved) fit();
+  draw();
+}
+new ResizeObserver(resize).observe(wrap);
+
+function paintToggles() {
+  const has = {starters:true, stations:!!(V && V.stations && V.stations.length), dungeons:!!(V && V.entrances && V.entrances.length),
+               others:!!(V && V.others && V.others.length), ship:!!(V && V.ship), labels:true};
+  has.range = has.stations && show.stations;
+  for (const k of TOGGLES) {
+    const off = !has[k];
+    $("gmapshow" + k).disabled = off;
+    $("gmaplbl" + k).classList.toggle("off", off);
+  }
+  $("gmaplblrange").title = has.range ? "" : "Turn on Squadron Space Stations to show their range";
+  $("gmaplbldungeons").title = has.dungeons ? "" : "Entrances not read from the game API yet";
+  $("gmaplblothers").title = has.others ? "" : "Space Stations not read from the game API yet";
+  $("gmaplblship").title = has.ship ? "" : "Ship position not read from the game API yet";
+}
+
+function star(x, y, r, color) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * .45 : r; ctx.lineTo(x + rr * Math.cos(a), y + rr * Math.sin(a)); }
+  ctx.closePath(); ctx.fillStyle = color; ctx.fill();
+}
+function label(text, x, y, color, dy = -10) {
+  ctx.font = "12px system-ui,sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+  ctx.lineWidth = 3; ctx.strokeStyle = "rgba(7,11,22,.85)"; ctx.strokeText(text, x, y + dy);
+  ctx.fillStyle = color; ctx.fillText(text, x, y + dy);
+}
+let hits = [];   // [{x, y, r, html}] in screen pixels, for the hover tip
+
+function draw() {
+  if (!view || !W) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  hits = [];
+  // galaxy edge and a grid every 875 units (the Starter systems sit on it)
+  const step = view.s * 875 > 60 ? 175 : 875;
+  ctx.strokeStyle = "rgba(140,160,210,.10)"; ctx.lineWidth = 1; ctx.beginPath();
+  for (let g = 0; g <= hi(); g += step) {
+    const gx = toX(Math.max(g, lo())), gy = toY(Math.max(g, lo()));
+    ctx.moveTo(gx, toY(lo())); ctx.lineTo(gx, toY(hi())); ctx.moveTo(toX(lo()), gy); ctx.lineTo(toX(hi()), gy);
+  }
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(140,160,210,.45)"; ctx.strokeRect(toX(lo()), toY(hi()), (hi() - lo()) * view.s, (hi() - lo()) * view.s);
+  if (!V || !V.ok) return;
+  const names = show.labels;
+  if (show.others && V.others) {
+    for (const s of V.others) {
+      const x = toX(s.x), y = toY(s.y);
+      if (x < -10 || y < -10 || x > W + 10 || y > H + 10) continue;
+      ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fillStyle = C.other; ctx.fill();
+      if (names && view.s > 1.5) label(s.name || "", x, y, C.other, -5);
+      hits.push({x, y, r:6, html:`<b style="color:${C.other}">${esc(s.name || "Space Station")}</b><br>${esc(s.squadron || "")} [${s.x}, ${s.y}]`});
+    }
+  }
+  if (show.stations && V.stations) {
+    if (show.range) {
+      for (const s of V.stations) {
+        const r = Math.max(s.range_ly / V.ly_per_unit * view.s, 2);
+        ctx.beginPath(); ctx.arc(toX(s.x), toY(s.y), r, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(79,195,247,.13)"; ctx.fill();
+        ctx.strokeStyle = "rgba(79,195,247,.55)"; ctx.lineWidth = 1; ctx.stroke();
+      }
+    }
+    for (const s of V.stations) {
+      const x = toX(s.x), y = toY(s.y);
+      ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fillStyle = C.station; ctx.fill();
+      if (names && view.s > .35) label(s.name || "", x, y, C.station, -6);
+      hits.push({x, y, r:7, html:`<b style="color:${C.station}">${esc(s.name || "Space Station")}</b><br>${esc(s.system || "")} [${s.x}, ${s.y}]<br>Range ${lyFmt(s.range_ly)} (level ${s.range})`});
+    }
+  }
+  if (show.starters) {
+    for (const s of V.starters) {
+      const x = toX(s.x), y = toY(s.y);
+      star(x, y, 8, C.starter);
+      if (names) label(s.name, x, y, C.starter, -10);
+      hits.push({x, y, r:10, html:`<b style="color:${C.starter}">${esc(s.name)}</b> · Starter system<br>${esc(s.star)} [${s.x}, ${s.y}]`});
+    }
+  }
+  if (show.dungeons && V.entrances) {
+    for (const e of V.entrances) {
+      const x = toX(e.x), y = toY(e.y);
+      ctx.save(); ctx.translate(x, y); ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = C.dungeon; ctx.fillRect(-5.5, -5.5, 11, 11);
+      ctx.strokeStyle = "#070b16"; ctx.lineWidth = 1.5; ctx.strokeRect(-5.5, -5.5, 11, 11); ctx.restore();
+      if (names) label(e.name, x, y, C.dungeon, -10);
+      const st = e.station;
+      hits.push({x, y, r:10, html:`<b style="color:${C.dungeon}">${esc(e.name)}</b><br>${esc(e.system || "")} [${e.x}, ${e.y}]<br>` +
+        (st ? `${st.ok ? "In range of" : "Nearest station"} ${esc(st.name || "")}: ${lyFmt(st.dist)} of ${lyFmt(st.range)}` : "No Space Station") +
+        `<br>Nearest Starter system ${esc(e.starter.name)}: ${lyFmt(e.starter.dist)}`});
+    }
+  }
+  if (show.ship && V.ship) {
+    const x = toX(V.ship.x), y = toY(V.ship.y);
+    ctx.beginPath(); ctx.moveTo(x, y - 8); ctx.lineTo(x + 6, y + 6); ctx.lineTo(x, y + 3); ctx.lineTo(x - 6, y + 6); ctx.closePath();
+    ctx.fillStyle = C.ship; ctx.fill(); ctx.strokeStyle = "#070b16"; ctx.lineWidth = 1; ctx.stroke();
+    if (names) label("My ship", x, y, C.ship, -10);
+    hits.push({x, y, r:9, html:`<b>My ship</b><br>${esc(V.ship.name || "")} [${V.ship.x}, ${V.ship.y}]`});
+  }
+}
+
+// pan and zoom
+let drag = null;
+function zoomAt(px, py, f) {
+  moved = true;
+  const mx = fromX(px), my = fromY(py), min = Math.min(W, H) / ((hi() - lo()) * 1.5);
+  view.s = Math.min(Math.max(view.s * f, min), 60);
+  view.cx = mx - (px - W / 2) / view.s; view.cy = my + (py - H / 2) / view.s;
+  draw();
+}
+cv.addEventListener("wheel", ev => { ev.preventDefault(); const r = cv.getBoundingClientRect(); zoomAt(ev.clientX - r.left, ev.clientY - r.top, ev.deltaY < 0 ? 1.25 : 0.8); }, {passive:false});
+cv.addEventListener("pointerdown", ev => { moved = true; drag = {x:ev.clientX, y:ev.clientY, cx:view.cx, cy:view.cy}; cv.setPointerCapture(ev.pointerId); cv.classList.add("drag"); tip.style.visibility = "hidden"; });
+cv.addEventListener("pointerup", ev => { drag = null; cv.classList.remove("drag"); });
+cv.addEventListener("pointerleave", () => { tip.style.visibility = "hidden"; $("gmapcoord").textContent = ""; });
+cv.addEventListener("pointermove", ev => {
+  const r = cv.getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top;
+  if (drag) { view.cx = drag.cx - (ev.clientX - drag.x) / view.s; view.cy = drag.cy + (ev.clientY - drag.y) / view.s; draw(); return; }
+  const mx = Math.round(fromX(px)), my = Math.round(fromY(py));
+  $("gmapcoord").textContent = mx >= lo() && mx <= hi() && my >= lo() && my <= hi() ? `[${mx}, ${my}]` : "";
+  let best = null, bd = Infinity;
+  for (const h of hits) { const d = Math.hypot(h.x - px, h.y - py); if (d <= h.r && d < bd) { bd = d; best = h; } }
+  if (!best) { tip.style.visibility = "hidden"; return; }
+  tip.innerHTML = best.html; tip.style.visibility = "visible";
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  tip.style.left = Math.min(px + 14, W - tw - 6) + "px"; tip.style.top = Math.max(py - th - 10, 6) + "px";
+});
+$("gmapzin").onclick = () => zoomAt(W / 2, H / 2, 1.5);
+$("gmapzout").onclick = () => zoomAt(W / 2, H / 2, 1 / 1.5);
+$("gmapfit").onclick = () => { moved = false; fit(); draw(); };
+function jump(x, y) { moved = true; view.cx = x; view.cy = y; view.s = Math.max(view.s, 2); draw(); wrap.scrollIntoView({block:"nearest", behavior:"smooth"}); }
+
+function stamp() {
+  if (!V || !V.at) { $("gmapread").textContent = ""; return; }
+  const ago = t => { if (!t) return "not read yet"; const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : new Date(t * 1000).toLocaleString(); };
+  $("gmapread").textContent = `Account ${ago(V.at.user)} · Stations ${ago(V.at.stations)} · Entrances ${ago(V.at.dungeons)}`;
+}
+async function load() {
+  if (busy) return; busy = true;
+  try { V = await api("/api/map"); at = Date.now(); render(); }
+  catch (e) { $("gmapmsg").innerHTML = `<div class="empty">Could not reach the dashboard server (${esc(e.message)}).</div>`; }
+  finally { busy = false; stamp(); }
+}
+
+function render() {
+  stamp(); paintToggles();
+  if (!V.ok) { $("gmapmsg").innerHTML = `<div class="empty">${esc(V.why || "No data yet.")}</div>`; draw(); return; }
+  const msgs = [...(V.errors || [])];
+  if (V.user_known && !V.squadron) msgs.push("You are not in a squadron, so there are no Squadron Space Stations to show.");
+  $("gmapmsg").innerHTML = msgs.map(e => `<div class="warnt">${esc(e)}</div>`).join("");
+  $("gmapnstations").textContent = V.stations.length ? `(${V.stations.length})` : "";
+  $("gmapnothers").textContent = V.others.length ? `(${V.others.length} from ${V.others_squadrons} squadrons)` : "";
+  $("gmapndungeons").textContent = V.entrances.length ? `(${V.entrances.length})` : "";
+  $("gmapentsub").textContent = V.entrances_known ? `${V.entrances.filter(e => e.station && e.station.ok).length} of ${V.entrances.length} in station range` : "not read yet";
+  $("gmapents").innerHTML = V.entrances.length ? `<table class="gmap-t"><thead><tr><th>Dungeon</th><th>System</th><th>Coords</th><th>Nearest station</th><th class="n">Distance</th><th class="n">Range</th><th>Nearest Starter</th><th class="n">Resets in</th></tr></thead><tbody>` +
+    V.entrances.map((e, i) => { const st = e.station;
+      return `<tr data-i="${i}"><td>${esc(e.name)}</td><td>${esc(e.system || "–")}</td><td>${e.x}, ${e.y}</td>` +
+        (st ? `<td>${esc(st.name || "–")}</td><td class="n ${st.ok ? "ok" : "no"}">${lyFmt(st.dist)}</td><td class="n">${lyFmt(st.range)}</td>` : `<td class="mut">No station</td><td class="n mut">–</td><td class="n mut">–</td>`) +
+        `<td>${esc(e.starter.name)} · ${lyFmt(e.starter.dist)}</td><td class="n">${e.resets_in == null ? "–" : dur(e.resets_in)}</td></tr>`; }).join("") + `</tbody></table>`
+    : `<div class="empty">The entrances have not been read from the game API yet.</div>`;
+  $("gmapstsub").textContent = V.stations.length ? `${V.stations.length}` : "none read";
+  const ss = [...V.stations].map((s, i) => [s, i]).sort((a, b) => b[0].range - a[0].range || (a[0].name || "").localeCompare(b[0].name || ""));
+  $("gmapstations").innerHTML = V.stations.length ? `<table class="gmap-t"><thead><tr><th>Station</th><th>System</th><th>Coords</th><th class="n">Range</th><th class="n">Range lv</th><th class="n">Portal lv</th></tr></thead><tbody>` +
+    ss.map(([s, i]) => `<tr data-s="${i}"><td>${esc(s.name || "–")}</td><td>${esc(s.system || "–")}</td><td>${s.x}, ${s.y}</td><td class="n">${lyFmt(s.range_ly)}</td><td class="n">${s.range}</td><td class="n">${s.portal ?? "–"}</td></tr>`).join("") + `</tbody></table>`
+    : `<div class="empty">No Space Stations read.</div>`;
+  $("gmapents").querySelectorAll("tr[data-i]").forEach(tr => tr.onclick = () => { const e = V.entrances[+tr.dataset.i]; jump(e.x, e.y); });
+  $("gmapstations").querySelectorAll("tr[data-s]").forEach(tr => tr.onclick = () => { const s = V.stations[+tr.dataset.s]; jump(s.x, s.y); });
+  resize();
+}
+paintToggles();
+hooks.show.push(t => { if (t === "map") { resize(); load(); } });
+setInterval(() => { if (SD.tab === "map" && Date.now() - at > 300000) load(); }, 10000);
+if (SD.tab === "map") load();
+})();
+</script>

@@ -40,6 +40,11 @@ def barracks_pct(level: int) -> int:
     return t
 
 
+def _lv(b):
+    b = b if isinstance(b, dict) else {}
+    return {"name": b.get("name"), "level": b["level"] if isinstance(b.get("level"), (int, float)) else None}
+
+
 def own_from_user(user: dict) -> dict | None:
     """Your squadron from the game API's /user: its name and parked stations (building levels come from the
     squadron rankings or the shared list)."""
@@ -280,6 +285,30 @@ def record_history(path: Path, data: dict) -> None:
         f.write(json.dumps(snapshot(data), separators=(",", ":")) + "\n")
 
 
+def merge_history(path: Path, old: Path) -> int:
+    """Add the days found only in ``old`` to ``path`` (last read of each day). Returns how many days were added."""
+    have = {s["day"] for s in load_history(path)}
+    extra = [s for s in load_history(old) if s["day"] not in have]
+    if not extra:
+        return 0
+    try:
+        lines = [x for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    except OSError:
+        lines = []
+    lines += [json.dumps(s, separators=(",", ":")) for s in extra]
+
+    def when(line):
+        try:
+            return float(json.loads(line).get("t") or 0)
+        except (ValueError, TypeError, AttributeError):
+            return 0.0
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text("\n".join(sorted(lines, key=when)) + "\n", encoding="utf-8")
+    tmp.replace(path)
+    return len(extra)
+
+
 def load_history(path: Path) -> list[dict]:
     days = {}
     try:
@@ -329,12 +358,17 @@ class SquadsAddon(Addon):
         folder.mkdir(parents=True, exist_ok=True)
         self.save = folder / "last_read.json"
         self.history = folder / "history.jsonl"
-        for old, new in zip(self.carry_over or (), (self.save, self.history)):
-            try:
-                if old and Path(old).is_file() and not new.exists():
-                    new.write_bytes(Path(old).read_bytes())
-            except OSError:
-                pass
+        old_save, old_history = (tuple(self.carry_over or ()) + (None, None))[:2]
+        try:
+            if old_save and Path(old_save).is_file() and not self.save.exists():
+                self.save.write_bytes(Path(old_save).read_bytes())
+        except OSError:
+            pass
+        try:   # bring in the days only the older copy has, every start, without duplicating days
+            if old_history and Path(old_history).is_file():
+                merge_history(self.history, Path(old_history))
+        except OSError:
+            pass
         from relic_planner.shared import SharedFeed
         self.feed = SharedFeed("squads.json", "squads", folder, enabled=not getattr(ctx.args, "no_shared_data", False))
         try:

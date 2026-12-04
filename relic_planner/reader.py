@@ -38,7 +38,9 @@ def solo_from_user(user: dict) -> dict:
     out = {}
     stats = pick("soloPlayerStats", "playerStats", "stats")
     if isinstance(stats, dict) and stats:
-        out["stats"] = stats
+        from .solo_stats import use_run_gather
+        out["stats"] = dict(stats)
+        use_run_gather(out["stats"], user)
     else:
         from .solo_stats import solo_stats_from_user
         computed = solo_stats_from_user(user)

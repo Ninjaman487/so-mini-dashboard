@@ -100,6 +100,7 @@ function render() {
   $("dgmsg").innerHTML = (V.errors || []).map(e => `<div class="warnt">${esc(e)}</div>`).join("");
   $("dghead").innerHTML = [V.runs_known && ["Runs today", `${V.runs_done}/${V.runs_max}`], ["Start level", V.start_level],
     ["Entry cost", short(V.entry_cost) + " credits"], V.relics_held != null && ["Relics held", num(V.relics_held)],
+    ["Dungeon Reward Boost", V.reward_boost != null ? "+" + num(V.reward_boost) + "%" : "–"],
     ["Today's plan", short(V.plan_relics) + " relics"],
     ["Plan powers", V.plan_powers ? ["obsidian", "ivory", "iron", "onyx"].map(k => short(V.plan_powers[k])).join(" / ") : "–"]]
     .filter(Boolean).map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
