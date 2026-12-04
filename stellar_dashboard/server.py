@@ -1,10 +1,8 @@
 """Local web server for the dashboard (127.0.0.1 only)."""
 from __future__ import annotations
 
-import argparse
 import json
 import secrets
-import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -12,21 +10,15 @@ from urllib.parse import parse_qsl
 
 from . import __version__
 from .addons import AddonContext
+from .app import App, build_page, builtin_addons, make_parser
 from .game import GameReader
 from .paths import home_dir
 from .update import UpdateCheck
 
-PAGE = Path(__file__).with_name("page.html")
-
-
-def build_page(token: str, addons=()) -> str:
-    page = PAGE.read_text(encoding="utf-8").replace("__SD_TOKEN__", token)
-    extra = "".join(a.page() or "" for a in addons)
-    return page.replace("</body>", extra + "\n</body>", 1) if extra else page
-
 
 def make_handler(reader: GameReader, token: str, port: int, addons=(), updates=None):
     allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    app = App(reader, addons, updates)
 
     class Handler(BaseHTTPRequestHandler):
         def _guard(self, api: bool) -> bool:
@@ -59,31 +51,16 @@ def make_handler(reader: GameReader, token: str, port: int, addons=(), updates=N
             self.end_headers()
             self.wfile.write(body)
 
-        def _json(self, obj, code=200):
-            self._send(json.dumps(obj, separators=(",", ":"), default=str).encode(), "application/json", code)
-
         def do_GET(self):
             path, _, qs = self.path.partition("?")
             if not self._guard(path.startswith("/api/")):
                 return
             if path in ("/", "/index.html"):
                 self._send(build_page(token, addons).encode(), "text/html; charset=utf-8")
-            elif path == "/api/state":
-                extra = {}
-                for a in addons:
-                    extra.update(a.state() or {})
-                snap = reader.snapshot()
-                snap.update(extra)
-                snap.update(now=time.time(), version=__version__, update=updates.state() if updates else None)
-                self._json(snap)
+            elif path.startswith("/api/"):
+                body, ctype, code = app.get(path, dict(parse_qsl(qs)))
+                self._send(body, ctype, code)
             else:
-                query = dict(parse_qsl(qs))
-                for a in addons:
-                    out = a.handle_get(path, query)
-                    if out is not None:
-                        body, ctype, code = out
-                        self._send(body, ctype, code)
-                        return
                 self.send_error(404)
 
         def do_POST(self):
@@ -95,17 +72,8 @@ def make_handler(reader: GameReader, token: str, port: int, addons=(), updates=N
                 body = json.loads(self.rfile.read(min(n, 65536)) or b"{}")
             except json.JSONDecodeError:
                 body = {}
-            if path == "/api/key" and reader.api:
-                try:
-                    reader.api.set_key(str(body.get("key") or "")[:200])
-                    self._json({"ok": True})
-                except OSError as e:
-                    self._json({"ok": False, "why": str(e)})
-            elif path == "/api/market/list":
-                reader.set_market_list([str(x) for x in body.get("names") or []])
-                self._json({"ok": True})
-            else:
-                self.send_error(404)
+            out, ctype, code = app.post(path, body if isinstance(body, dict) else {})
+            self._send(out, ctype, code)
 
         def log_message(self, *a):
             pass
@@ -113,28 +81,10 @@ def make_handler(reader: GameReader, token: str, port: int, addons=(), updates=N
     return Handler
 
 
-def builtin_addons() -> list:
-    from relic_planner.dashboard import DungeonsAddon
-    from squads.squads import SquadsAddon
-    from crafts.crafts import CraftsAddon
-    from galaxymap.galaxymap import MapAddon
-    return [DungeonsAddon(), SquadsAddon(), CraftsAddon(), MapAddon()]
-
-
 def main(argv=None, addons=()):
     """Start the dashboard. ``addons`` are extra add-ons, loaded after the built-in ones."""
     addons = builtin_addons() + list(addons)
-    ap = argparse.ArgumentParser(prog="stellar_dashboard",
-                                 description="Stellar Odyssey dashboard: read-only game data on a local page")
-    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    ap.add_argument("--port", type=int, default=8766, help="Dashboard port on 127.0.0.1 (default 8766)")
-    ap.add_argument("--open", action="store_true", help="Open the dashboard in your browser")
-    ap.add_argument("--poll", type=float, default=5.0, help="Seconds between game reads (default 5)")
-    ap.add_argument("--no-market", action="store_true", help="Do not show market prices")
-    ap.add_argument("--data", help="Folder for saved price and net-worth history (default: per-user SOMiniDashboard folder)")
-    ap.add_argument("--no-update-check", action="store_true", help="Do not check GitHub for a newer release")
-    for a in addons:
-        a.add_arguments(ap)
+    ap = make_parser(addons)
     args = ap.parse_args(argv)
 
     try:

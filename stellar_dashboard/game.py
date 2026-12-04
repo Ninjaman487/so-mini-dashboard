@@ -48,6 +48,7 @@ class GameReader(threading.Thread):
         self.leaderboards: dict = {}
         self.api = GameAPI(data_dir) if data_dir else None
         self._api_cache = (None, None)
+        self._last_hist = 0.0
         self.stop = threading.Event()
 
     def set_market_list(self, names: list[str]):
@@ -75,39 +76,45 @@ class GameReader(threading.Thread):
     def run(self):
         if self.api:
             self.api.start()
-        last_hist = 0.0
         while not self.stop.is_set():
             t0 = time.time()
-            try:
-                live_state = self._live_state(t0)
-                state = pick(live_state, self._api_state(t0))
-                if not state.get("ok") and not live_state:
-                    state["why"] = (("Waiting for the first game API read." if self.api.state().get("set")
-                                     else "Add your game API key under API to see your account.") if self.api
-                                    else "No data folder, so the game API is off.")
-                if state.get("ok"):
-                    stamp = state.get("updated_at") or t0
-                    live = state.get("source") != "api"
-                    if (live and t0 - last_hist >= 60) or (not live and stamp > last_hist):
-                        self.history.append((stamp, dict(state.get("currency") or {}),
-                                             {m["name"]: m["quantity"] for m in state.get("materials") or []}))
-                        last_hist = stamp
-                with self.lock:
-                    self.data = state
-                if state.get("ok") and self.market_enabled:
-                    self._market_step(state, t0)
-                if self.PROGRESS_TAB:
-                    self._board_step(state, t0)
-                if state.get("ok") and self.saved:
-                    self.saved.maybe_record_skills(state.get("timers") or {})
-                    total, by = self.worth(state)
-                    if self.market_has_prices():
-                        self.saved.maybe_record_worth(total, by)
-            except Exception as exc:  # noqa: BLE001 - shown on the page
-                with self.lock:
-                    self.data = dict(self.data, why=str(exc))
+            self.step(t0)
             wait = self.interval * (3 if self.slow else 1)
             self.stop.wait(max(0.5, wait - (time.time() - t0)))
+
+    def step(self, t0: float | None = None):
+        """One read: account state, prices and saved history."""
+        t0 = t0 or time.time()
+        last_hist = self._last_hist
+        try:
+            live_state = self._live_state(t0)
+            state = pick(live_state, self._api_state(t0))
+            if not state.get("ok") and not live_state:
+                state["why"] = (("Waiting for the first game API read." if self.api.state().get("set")
+                                 else "Add your game API key under API to see your account.") if self.api
+                                else "No data folder, so the game API is off.")
+            if state.get("ok"):
+                stamp = state.get("updated_at") or t0
+                live = state.get("source") != "api"
+                if (live and t0 - last_hist >= 60) or (not live and stamp > last_hist):
+                    self.history.append((stamp, dict(state.get("currency") or {}),
+                                         {m["name"]: m["quantity"] for m in state.get("materials") or []}))
+                    last_hist = stamp
+            with self.lock:
+                self.data = state
+            if state.get("ok") and self.market_enabled:
+                self._market_step(state, t0)
+            if self.PROGRESS_TAB:
+                self._board_step(state, t0)
+            if state.get("ok") and self.saved:
+                self.saved.maybe_record_skills(state.get("timers") or {})
+                total, by = self.worth(state)
+                if self.market_has_prices():
+                    self.saved.maybe_record_worth(total, by)
+        except Exception as exc:  # noqa: BLE001 - shown on the page
+            with self.lock:
+                self.data = dict(self.data, why=str(exc))
+        self._last_hist = last_hist
 
     def _market_step(self, state, now):
         """Prices from the game API's hourly market snapshot (best buy and sell per resource)."""
