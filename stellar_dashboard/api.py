@@ -20,6 +20,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from . import net
+
 BASE = "https://steamapi.stellarodyssey.app/api"
 KEY_HEADER = "sodyssey-api-key"
 DAILY = 50
@@ -32,14 +34,6 @@ RANKINGS_EVERY = 2 * 3600
 QUOTA_GROUP = {"/public/market/": "/public/market", "/public/rankings/": "/public/rankings"}
 # The minigame rankings the Progress tab shows, matched against the titles /public/rankings lists.
 MINIGAME_TITLES = {"stellar-defense": "defense", "stellar-doom": "doom", "stellar-highway": "highway"}
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *a, **k):
-        return None
-
-
-_OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 class _Blob(ctypes.Structure):
@@ -113,7 +107,7 @@ class GameAPI(threading.Thread):
         super().__init__(daemon=True, name="game-api")
         self.dir = Path(data_dir)
         self.keys = KeyFile(self.dir / "api_key")
-        self.opener = opener or _OPENER
+        self.opener = opener or net.OPENER
         self.clock = clock
         self.lock = threading.Lock()
         self.key = self.keys.load() if enabled else None

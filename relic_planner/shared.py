@@ -4,8 +4,9 @@ from __future__ import annotations
 import json
 import threading
 import time
-import urllib.request
 from pathlib import Path
+
+from stellar_dashboard import net
 
 BASE = "https://raw.githubusercontent.com/Ninjaman487/so-mini-dashboard/data/"
 CHECK_EVERY = 3600
@@ -34,8 +35,7 @@ class SharedFeed:
             pass
 
     def _download(self):
-        req = urllib.request.Request(BASE + self.name, headers={"User-Agent": "so-mini-dashboard"})
-        with urllib.request.urlopen(req, timeout=15) as r:
+        with net.get(BASE + self.name, {"User-Agent": "so-mini-dashboard"}, 15) as r:
             doc = json.loads(r.read(20_000_000))
         if not valid(doc, self.key):
             raise ValueError("unexpected format")

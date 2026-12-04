@@ -6,6 +6,7 @@ import threading
 import time
 from pathlib import Path
 
+from stellar_dashboard import tasks
 from stellar_dashboard.addons import Addon
 
 HERE = Path(__file__).resolve()
@@ -105,7 +106,7 @@ class DungeonsAddon(Addon):
         newer = bool(api and max(api.get("/public/solodungeons")[0] or 0, api.user()[0] or 0) > max(self.at, self.tried))
         if not self.busy and (force or newer or (now - self.at > CACHE_SECONDS and now - self.tried > RETRY_SECONDS)):
             self.busy, self.tried = True, now
-            threading.Thread(target=self._update, daemon=True, name="dungeons-read").start()
+            tasks.later(self._update, name="dungeons-read")
 
     def handle_get(self, path, query):
         if path != "/api/dungeons":
