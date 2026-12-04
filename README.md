@@ -1,6 +1,6 @@
 # SO Mini Dashboard
 
-It shows your resources, lab queues, market prices, skills, leaderboards and the best solo dungeons to run today.
+It shows your resources, market prices, leaderboards and the best solo dungeons to run today.
 
 It never performs any action in game.
 
@@ -24,9 +24,7 @@ and replace the old one. Your saved history is kept.
 
 ## Tabs
 
-- **Overview**: what needs you now, running lab queues, skills and resource value.
 - **Resources**: every currency, resource and material, with change per hour and value.
-- **Lab**: every building's queue and finish time.
 - **Market**: best buy and sell price, spread and trend for every resource, from the game API every hour.
 - **Progress** (off for now): net worth, income per hour and the minigame leaderboards. Its wave, kill and time
   details are not in the game API. It comes back by setting `GameReader.PROGRESS_TAB = True`.
@@ -49,7 +47,7 @@ The API does not give everything the game shows:
 - the start level is worked out from your highest clear (the game uses your recent clears);
 - there are no solo dungeon logs, so no relic tracker or replays;
 - the minigame rankings give score and rank only, without wave, kill and time details;
-- the lab queue does not say which building each queue belongs to, so the Lab tab lists them as Lab queue 1, 2, ...
+- the lab queue does not say which building each queue belongs to;
 
 To add your key: in the game open **Profile > API Key > Generate**, then in the dashboard press **API**, paste it and
 press **Save key**. It reads the Steam game's API (steamapi.stellarodyssey.app), so use the key from your Steam account.
