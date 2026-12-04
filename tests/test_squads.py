@@ -176,3 +176,28 @@ def test_member_counts_shared_and_from_an_addon_reader():
     add_members(d, [{"name": "Alpha", "members": 5, "max_members": 8}])
     rows = {r["name"]: r for r in build(d)["squads"]}
     assert rows["Alpha"]["members"] == 5 and rows["Alpha"]["listed"] and not rows["Old"]["listed"]
+
+
+def test_own_squadron_with_buildings_from_the_game_api():
+    from squads.squads import own_from_user
+    user = {"squadron": {"name": "Wolves", "buildings": [{"name": "Barracks", "level": 68}, {"name": "Storage"}, "x"]}}
+    own = own_from_user(user)
+    assert own["buildings"] == [{"name": "Barracks", "level": 68}, {"name": "Storage", "level": None}]
+
+
+def test_carry_over_merges_older_days_into_existing_history(tmp_path):
+    from types import SimpleNamespace
+    home = tmp_path / "home"
+    (home / "squads").mkdir(parents=True)
+    snap = lambda day, t: '{"day":"%s","t":%s,"n":0,"squads":{}}\n' % (day, t)
+    (home / "squads" / "history.jsonl").write_text(snap("2026-11-29", 2) + snap("2026-11-30", 3))
+    old = tmp_path / "old.jsonl"
+    old.write_text(snap("2026-11-28", 1) + snap("2026-11-30", 3.5) + snap("2026-12-02", 5) + snap("2026-12-02", 6))
+    ctx = SimpleNamespace(reader=SimpleNamespace(api=None), data_home=home, args=SimpleNamespace(no_shared_data=True))
+    for _ in range(2):      # a second start adds nothing
+        a = S.SquadsAddon(carry_over=(tmp_path / "none.json", old))
+        a.start(ctx)
+    days = S.load_history(a.history)
+    assert [d["day"] for d in days] == ["2026-11-28", "2026-11-29", "2026-11-30", "2026-12-02"]
+    assert days[2]["t"] == 3 and days[3]["t"] == 6     # existing day kept; the older copy's last read of a new day
+    assert len(a.history.read_text().splitlines()) == 4
