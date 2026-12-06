@@ -188,7 +188,7 @@ def main(argv=None) -> int:
                   f" (have {owned if owned is not None else '?'})") if p.powerup else ""
             from .view import _coords
             from .powers import for_run
-            pw = for_run(p.run, p.dungeon)
+            pw = for_run(p.run, p.dungeon, model.reward_boost)
             pws = "  powers " + "/".join(_num(pw[k]) for k in ("obsidian", "ivory", "iron", "onyx"))
             print(f"  {i}. {_name(p.dungeon):22} [{_coords(p.dungeon) or '?'}] {_num(p.relics):>6} relics  lvl {st.start_level}->{p.run.highest_cleared}"
                   f"  closes {_dur(p.expires_in)}  {p.access}{dist}{pu}{pws}")

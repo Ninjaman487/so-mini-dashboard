@@ -127,4 +127,6 @@ def read_api(api, known: list | None = None, mats: list | None = None) -> dict:
             "current_system": {"name": loc[0], "x": loc[1], "y": loc[2]} if loc else None,
             "now": time.time(), "api_at": at, "user_at": u_at}
     data.update(solo_from_user(user))
+    from .pvp_buffs import from_user as pvp_from_user
+    data["pvp"] = pvp_from_user(user, u_at)
     return data

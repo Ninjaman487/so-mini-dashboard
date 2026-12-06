@@ -199,13 +199,56 @@ def test_next_clears_keeps_the_last_six():
     assert next_clears(None, 5) == [5]
 
 
-def test_reward_boost_adds_to_the_reward_bonus_and_old_logs_still_match():
-    from relic_planner.relic_model import check_logs, relics_for_level
-    assert relics_for_level(74, 43, 6) == int(2.2 * 74 * 1.49)
+def test_reward_boost_multiplies_and_each_log_is_checked_at_its_own_boost():
+    from relic_planner.relic_model import check_logs, relics_for_level, row_boost
+    # 2026-12-06 log: Reward Bonus +30%, Dungeon Reward Boost 45% (it is 46% now)
+    assert [relics_for_level(L, 30, 45) for L in (65, 66, 67, 68)] == [269, 273, 277, 281]
     lvl = lambda n, got: {"level": n, "steps": [{"type": "boss", "status": "cleared"}],
                           "rewards": {"dungeon_relics": got}}
     old = {"reward_modifier": 40, "steps": [lvl(62, relics_for_level(62, 40))]}
-    new = {"reward_modifier": 40, "steps": [lvl(63, relics_for_level(63, 40, 6))]}
-    m = check_logs([old, new], 6)
-    assert (m.checked, m.matched, m.boost_checked) == (2, 2, 1)
-    assert "not seen in a log yet" in check_logs([old], 6).describe()
+    mid = {"reward_modifier": 30, "steps": [lvl(L, g) for L, g in ((65, 269), (66, 273), (67, 277), (68, 281))]}
+    new = {"reward_modifier": 40, "steps": [lvl(63, relics_for_level(63, 40, 46))]}
+    assert row_boost(old, 46) == 0 and row_boost(mid, 46) == 45 and row_boost(new, 46) == 46
+    m = check_logs([old, mid, new], 46)
+    assert (m.checked, m.matched, m.boost_checked) == (6, 6, 1)
+    assert "not seen" not in m.describe()
+    assert "not seen in a log yet" in check_logs([old], 46).describe()
+
+
+def test_reward_boost_multiplies_dungeon_powers():
+    from relic_planner import powers as PW
+    assert [PW.per_room(L, 45) for L in (65, 66)] == [20, 21]       # 2026-12-06 log, explore rooms
+    assert PW.per_room(65) == 14
+    rows = [{"reward_modifier": 30, "steps": [
+        {"level": 65, "steps": [{"type": "explore", "status": "cleared"}, {"type": "gather", "status": "cleared"},
+                                {"type": "boss", "status": "cleared"}],
+         "rewards": {"dungeon_relics": 269, "obsidian_power": 20, "ivory_power": 20, "iron_power": 0, "onyx_power": 20}}]}]
+    assert PW.check_logs(rows, 46) == (1, 1)
+
+
+def test_pvp_buffs_from_api_and_map_add_the_dungeon_tile():
+    from relic_planner import pvp_buffs as P
+    user = {"battlefield": [{"rewards": {"bonus": "gathering", "amount": 10}},
+                            {"rewards": {"bonus": "battling", "amount": 15}},
+                            {"rewards": {"bonus": "dungeon", "amount": 5}}]}
+    s = P.from_user(user, 100)
+    assert s["stats"] == {"battling": 20, "gathering": 15, "crafting": 5, "exploring": 5}
+    assert s["tiles"] == 3 and s["squad"] and not s["solo"] and s["source"] == "game API"
+    assert P.from_user({}) is None and P.from_user({"battlefield": []})["tiles"] == 0
+    tiles = [{"rewards": {"boostType": "exploring", "boostPercentage": 20},
+              "occupiedBy": {"squadronId": {"_id": "me", "name": "Control"}}},
+             {"rewards": {"boostType": "dungeon", "boostPercentage": 10}, "occupiedBy": {"squadronId": "other"}}]
+    t = P.totals_from_map(tiles, "me")
+    assert t["exploring"] == 20 and t["dungeon"] == 0 and t["tiles"] == 1
+
+
+def test_read_api_adds_pvp_buffs_without_changing_the_plan():
+    from relic_planner.reader import read_api
+    class _API:
+        def get(self, ep):
+            return (1000, {"dungeons": []}) if ep == "/public/solodungeons" else (None, None)
+
+        def user(self):
+            return 1000, {"battlefield": [{"rewards": {"bonus": "battling", "amount": 15}}]}
+    data = read_api(_API())
+    assert data["pvp"]["stats"]["battling"] == 15
