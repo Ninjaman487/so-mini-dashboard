@@ -226,7 +226,7 @@ def test_reward_boost_multiplies_dungeon_powers():
     assert PW.check_logs(rows, 46) == (1, 1)
 
 
-def test_pvp_buffs_from_api_and_map_add_the_dungeon_tile():
+def test_pvp_buffs_from_api_add_the_dungeon_tile():
     from relic_planner import pvp_buffs as P
     user = {"battlefield": [{"rewards": {"bonus": "gathering", "amount": 10}},
                             {"rewards": {"bonus": "battling", "amount": 15}},
@@ -235,11 +235,6 @@ def test_pvp_buffs_from_api_and_map_add_the_dungeon_tile():
     assert s["stats"] == {"battling": 20, "gathering": 15, "crafting": 5, "exploring": 5}
     assert s["tiles"] == 3 and s["squad"] and not s["solo"] and s["source"] == "game API"
     assert P.from_user({}) is None and P.from_user({"battlefield": []})["tiles"] == 0
-    tiles = [{"rewards": {"boostType": "exploring", "boostPercentage": 20},
-              "occupiedBy": {"squadronId": {"_id": "me", "name": "Control"}}},
-             {"rewards": {"boostType": "dungeon", "boostPercentage": 10}, "occupiedBy": {"squadronId": "other"}}]
-    t = P.totals_from_map(tiles, "me")
-    assert t["exploring"] == 20 and t["dungeon"] == 0 and t["tiles"] == 1
 
 
 def test_read_api_adds_pvp_buffs_without_changing_the_plan():

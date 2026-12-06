@@ -8,9 +8,7 @@ These count in Squad Dungeons only. Solo runs ignore them: checked against 14 so
 the squadron held Battling, Gathering and Exploring tiles, whose base damage, gather and explore all
 match the formula without them. So nothing here changes the relic plan.
 
-Two sources:
-  * the game API's /public/user ``battlefield`` (your squadron's held tiles: rewards.bonus, rewards.amount);
-  * a Battlefield map read (tiles with rewards.boostType, rewards.boostPercentage, occupiedBy.squadronId).
+Read from the game API's /public/user ``battlefield`` (your squadron's held tiles: rewards.bonus, rewards.amount).
 """
 from __future__ import annotations
 
@@ -34,28 +32,6 @@ def totals_from_user(user: dict | None) -> dict | None:
         kind = rw.get("bonus") or rw.get("boostType")
         if kind in out and kind != "tiles":
             out[kind] += _num(rw.get("amount") if rw.get("amount") is not None else rw.get("boostPercentage"))
-            out["tiles"] += 1
-    return out
-
-
-def _holder(tile: dict):
-    sq = ((tile or {}).get("occupiedBy") or {}).get("squadronId")
-    return str(sq.get("_id")) if isinstance(sq, dict) else (str(sq) if sq else None)
-
-
-def totals_from_map(tiles, squadron_id) -> dict | None:
-    """Held tile bonuses by type from a Battlefield map read, for one squadron."""
-    if not squadron_id or not isinstance(tiles, list):
-        return None
-    out = dict.fromkeys(TYPES, 0.0)
-    out["tiles"] = 0
-    for t in tiles:
-        if _holder(t) != str(squadron_id):
-            continue
-        rw = (t or {}).get("rewards") or {}
-        kind = rw.get("boostType")
-        if kind in TYPES:
-            out[kind] += _num(rw.get("boostPercentage"))
             out["tiles"] += 1
     return out
 
