@@ -3,7 +3,8 @@
 Everything comes from the official game API:
   * /public/user      your squadron's Space Stations (with their Range level) and where your ship is;
   * /public/stations  every squadron's Space Stations (name, squadron and position);
-  * /public/dungeons  this week's Squad Dungeon entrances.
+  * /public/dungeons  this week's Squad Dungeon entrances;
+  * /public/systems   every discovered system, for the Full galaxy layer (see galaxy.py).
 The Starter systems and the galaxy size are fixed game constants (Steam realm).
 """
 from __future__ import annotations
@@ -129,36 +130,49 @@ class MapAddon(Addon):
 
     def __init__(self):
         self.reader = None
+        self.galaxy = None
+
+    def _api(self):
+        return getattr(self.reader, "api", None)
 
     def _want(self):
-        api = getattr(self.reader, "api", None)
+        api = self._api()
         if api:
             api.want("/public/stations", STATIONS_EVERY)
             api.want("/public/dungeons", DUNGEONS_EVERY)
         return api
 
     def start(self, ctx):
+        from .galaxy import Galaxy
         self.reader = ctx.reader
+        self.galaxy = Galaxy(Path(ctx.data_home) / "map", self._api,
+                             shared=not getattr(ctx.args, "no_shared_data", False))
         try:
             self._want()
         except Exception:  # noqa: BLE001 - the tab still opens and asks again
             pass
 
     def handle_get(self, path, query):
-        if path != "/api/map":
+        if path == "/api/map/galaxy":
+            self.galaxy.wanted()
+            body = dict(self.galaxy.body(), status=self.galaxy.status())
+        elif path != "/api/map":
             return None
-        api = self._want()
-        if not api:
-            body = {"ok": False, "why": "No game API. Press API and add your key."}
         else:
-            user_at, user = api.user()
-            st_at, st = api.get("/public/stations")
-            dg_at, dg = api.get("/public/dungeons")
-            try:
-                body = build(user, st, dg)
-                body["at"] = {"user": user_at, "stations": st_at, "dungeons": dg_at}
-            except Exception as exc:  # noqa: BLE001 - shown on the page
-                body = {"ok": False, "why": f"Could not build the map: {exc}"}
+            api = self._want()
+            if not api:
+                body = {"ok": False, "why": "No game API. Press API and add your key."}
+            else:
+                user_at, user = api.user()
+                st_at, st = api.get("/public/stations")
+                dg_at, dg = api.get("/public/dungeons")
+                try:
+                    body = build(user, st, dg)
+                    body["at"] = {"user": user_at, "stations": st_at, "dungeons": dg_at}
+                except Exception as exc:  # noqa: BLE001 - shown on the page
+                    body = {"ok": False, "why": f"Could not build the map: {exc}"}
+            if self.galaxy:
+                body["galaxy"] = self.galaxy.status()
         return json.dumps(body, separators=(",", ":"), default=str).encode(), "application/json", 200
 
     def page(self):

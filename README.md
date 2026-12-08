@@ -32,7 +32,7 @@ and replace the old one. Your saved history is kept.
   Prioritize can rank and plan by Obsidian, Ivory, Iron, Onyx or All Dungeon Powers instead of relics.
 - **Squad Bonuses**: what every squadron gives its members, by source.
 - **Crafting**: what a craft is worth at your levels, what an anomaly would add to your items, and how new Sensors change Voyager rewards.
-- **Map**: the galaxy with toggles for the Starter systems, your squadron's Space Stations and their range, every other
+- **Map**: the galaxy with toggles for every discovered system (Full galaxy, colored by star type when zoomed in), the Starter systems, your squadron's Space Stations and their range, every other
   squadron's Space Stations, this week's Squad Dungeon entrances and your ship, with how far each entrance is from your
   nearest station.
 
@@ -65,7 +65,7 @@ The **API** panel shows the calls used today and what each source last answered.
 ## Privacy
 
 The page is served only to your own computer (`127.0.0.1:8766`). The only other connections
-are to GitHub (the release check, `--no-update-check`, and the shared list, `--no-shared-data`)
+are to GitHub (the release check, `--no-update-check`, and the shared lists and galaxy map, `--no-shared-data`)
 and, with a key, the official game API. Nothing is uploaded. API answers are cached in the same folder. Saved history is in `%LOCALAPPDATA%\SOMiniDashboard`.
 
 ## Troubleshooting

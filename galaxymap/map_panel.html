@@ -3,6 +3,8 @@
 .gmap-toggles { display:flex; gap:6px 18px; flex-wrap:wrap; align-items:center; margin:8px 0 10px; }
 .gmap-toggles label { display:inline-flex; gap:6px; align-items:center; font-size:13px; white-space:nowrap; cursor:pointer; }
 .gmap-toggles label.off { opacity:.45; cursor:default; }
+.gmap-toggles .mut { display:inline-block; text-align:left; }   /* counts keep their width, so the row never moves */
+#gmapngalaxy { min-width:14ch; } #gmapnstations { min-width:4ch; } #gmapnothers { min-width:22ch; } #gmapndungeons { min-width:3ch; }
 .gmap-toggles .sw { width:10px; height:10px; border-radius:50%; display:inline-block; }
 .gmap-wrap { position:relative; height:640px; border-radius:10px; overflow:hidden; border:1px solid var(--ring); background:#070b16; }
 .gmap-wrap canvas { position:absolute; inset:0; width:100%; height:100%; cursor:grab; touch-action:none; }
@@ -29,6 +31,7 @@
       <span class="mut" id="gmapread"></span></div>
     <div id="gmapmsg"></div>
     <div class="gmap-toggles">
+      <label id="gmaplblgalaxy"><input type="checkbox" id="gmapshowgalaxy"><span class="sw" style="background:#c9d4ff"></span>Full galaxy <span class="mut" id="gmapngalaxy"></span></label>
       <label id="gmaplblstarters"><input type="checkbox" id="gmapshowstarters"><span class="sw" style="background:#FFD700"></span>Starter systems</label>
       <label id="gmaplblstations"><input type="checkbox" id="gmapshowstations"><span class="sw" style="background:#4FC3F7"></span>Squadron Space Stations <span class="mut" id="gmapnstations"></span></label>
       <label id="gmaplblrange"><input type="checkbox" id="gmapshowrange"><span class="sw" style="background:rgba(79,195,247,.35);border:1px solid #4FC3F7"></span>Station range</label>
@@ -44,7 +47,8 @@
       <div class="gmap-tip" id="gmaptip"></div>
     </div>
     <p class="sub" style="margin:6px 0 0">Drag to pan, scroll to zoom, click a row below to jump to it. 1 map unit = 10 ly. Station range = 100 ly + 10 ly per Range level.
-      From the game API: your stations and ship every 30 minutes, other stations and the entrances every 6 hours.</p>
+      From the game API: your stations and ship every 30 minutes, other stations and the entrances every 6 hours,
+      the full galaxy once a day (zoom in to see single systems, colored by star type).</p>
   </div>
   <div class="gmap-two">
     <div class="card"><h2>Squad Dungeon entrances <span class="count" id="gmapentsub"></span></h2>
@@ -59,13 +63,85 @@
 const {$, esc, num, dur, api, hooks} = SD;
 SD.addTab("map", "Map", "").append(document.getElementById("gmap-view").content.cloneNode(true));
 const C = {starter:"#FFD700", station:"#4FC3F7", other:"#FF5252", dungeon:"#FF6B35", ship:"#FFFFFF"};
-const TOGGLES = ["starters", "stations", "range", "others", "dungeons", "ship", "labels"];
+const TOGGLES = ["galaxy", "starters", "stations", "range", "others", "dungeons", "ship", "labels"];
 const show = {};
 for (const k of TOGGLES) {
   const saved = localStorage.getItem("gmap-" + k);
-  show[k] = saved == null ? true : saved === "1";
+  show[k] = saved == null ? k !== "galaxy" : saved === "1";
   $("gmapshow" + k).checked = show[k];
-  $("gmapshow" + k).onchange = () => { show[k] = $("gmapshow" + k).checked; localStorage.setItem("gmap-" + k, show[k] ? "1" : "0"); paintToggles(); draw(); };
+  $("gmapshow" + k).onchange = () => { show[k] = $("gmapshow" + k).checked; localStorage.setItem("gmap-" + k, show[k] ? "1" : "0");
+    if (k === "galaxy" && show.galaxy) loadGalaxy(); paintToggles(); draw(); };
+}
+// Full galaxy: every discovered system, unpacked here (see galaxymap/galaxy.py for the format)
+const STAR_C = {"M type":"#ff8a65", "K type":"#ffb74d", "G type":"#fff176", "F type":"#fff9c4", "A type":"#ffffff", "B type":"#b3e5fc",
+                "O type":"#64b5f6", "Neutron Star":"#80deea", "Black Hole":"#b388ff", "Binary Stars":"#f48fb1", "Ringed Dwarf":"#a5d6a7"};
+const CELL = 5;                      // map units per pixel of the overview image
+let G = null, GS = null, gBusy = false, gTimer = null;   // G: unpacked galaxy, GS: its status from the server
+async function unpackGalaxy(b) {
+  const bin = Uint8Array.from(atob(b.data), c => c.charCodeAt(0));
+  const raw = new Uint8Array(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
+  const n = b.count, xs = new Uint16Array(n), ys = new Uint16Array(n);
+  let i = 0, pos = 0;
+  for (let k = 0; k < n; k++) {
+    let d = 0, mul = 1, c;
+    do { c = raw[i++]; d += (c & 127) * mul; mul *= 128; } while (c >= 128);
+    pos += d; xs[k] = pos % 8192; ys[k] = Math.floor(pos / 8192);
+  }
+  const st = raw.slice(i, i + n), side = Math.ceil(7001 / CELL), counts = new Uint16Array(side * side);
+  for (let k = 0; k < n; k++) counts[Math.floor((7000 - ys[k]) / CELL) * side + Math.floor(xs[k] / CELL)]++;
+  const img = document.createElement("canvas"); img.width = img.height = side;
+  const ic = img.getContext("2d"), px = ic.createImageData(side, side);
+  for (let j = 0; j < counts.length; j++) {
+    if (!counts[j]) continue;
+    const a = Math.min(1, 0.18 + Math.sqrt(counts[j] / (CELL * CELL)));
+    px.data[j * 4] = 185; px.data[j * 4 + 1] = 200; px.data[j * 4 + 2] = 255; px.data[j * 4 + 3] = Math.round(a * 200);
+  }
+  ic.putImageData(px, 0, 0);
+  return {n, xs, ys, st, colors:b.stars.map(s => STAR_C[s] || "#cfd8dc"), stars:b.stars, img, at:b.at, source:b.source};
+}
+async function loadGalaxy() {
+  if (gBusy || (G && GS && !GS.stale && !GS.busy)) return;
+  gBusy = true; clearTimeout(gTimer);
+  try {
+    const b = await api("/api/map/galaxy");
+    GS = b.status;
+    if (b.ok && (!G || b.at > G.at)) G = await unpackGalaxy(b);
+    if (GS && GS.busy) gTimer = setTimeout(loadGalaxy, 4000);
+  } catch (e) { GS = {error: e.message}; }
+  finally { gBusy = false; paintGalaxy(); paintToggles(); stamp(); draw(); }
+}
+function paintGalaxy() {
+  const s = GS || (V && V.galaxy) || {};
+  $("gmapngalaxy").textContent = G ? `(${num(G.n)} systems)` : s.busy || gBusy ? "(loading…)" : s.error ? "(not available)" : "";
+  $("gmaplblgalaxy").title = s.error ? "Could not read the galaxy: " + s.error : "";
+}
+function firstAtY(y) { let a = 0, b = G.n; while (a < b) { const m = (a + b) >> 1; if (G.ys[m] < y) a = m + 1; else b = m; } return a; }
+const galaxyPoints = () => view.s >= 0.6;   // below this the overview image is drawn instead of single systems
+function drawGalaxy() {
+  if (!galaxyPoints()) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(G.img, toX(0), toY(7000), G.img.width * CELL * view.s, G.img.height * CELL * view.s);
+    return;
+  }
+  const x0 = fromX(0), x1 = fromX(W), y0 = Math.max(0, Math.floor(fromY(H))), y1 = Math.ceil(fromY(0));
+  const r = Math.min(3, Math.max(0.8, view.s * 0.35));
+  let last = -1;
+  for (let k = firstAtY(y0); k < G.n && G.ys[k] <= y1; k++) {
+    const x = G.xs[k];
+    if (x < x0 || x > x1) continue;
+    if (G.st[k] !== last) { last = G.st[k]; ctx.fillStyle = G.colors[last]; }
+    ctx.fillRect(toX(x) - r, toY(G.ys[k]) - r, 2 * r, 2 * r);
+  }
+}
+function galaxyHit(px, py) {
+  if (!G || !show.galaxy || !galaxyPoints()) return null;
+  const reach = 6 / view.s, mx = fromX(px), my = fromY(py);
+  let best = null, bd = reach;
+  for (let k = firstAtY(Math.floor(my - reach)); k < G.n && G.ys[k] <= my + reach; k++) {
+    const d = Math.hypot(G.xs[k] - mx, G.ys[k] - my);
+    if (d < bd) { bd = d; best = k; }
+  }
+  return best == null ? null : `<b style="color:${G.colors[G.st[best]]}">${esc(G.stars[G.st[best]])}</b><br>[${G.xs[best]}, ${G.ys[best]}]`;
 }
 let V = null, busy = false, at = 0;
 const cv = $("gmapcanvas"), ctx = cv.getContext("2d"), wrap = $("gmapwrap"), tip = $("gmaptip");
@@ -89,6 +165,7 @@ new ResizeObserver(resize).observe(wrap);
 function paintToggles() {
   const has = {starters:true, stations:!!(V && V.stations && V.stations.length), dungeons:!!(V && V.entrances && V.entrances.length),
                others:!!(V && V.others && V.others.length), ship:!!(V && V.ship), labels:true};
+  has.galaxy = true;
   has.range = has.stations && show.stations;
   for (const k of TOGGLES) {
     const off = !has[k];
@@ -127,6 +204,7 @@ function draw() {
   }
   ctx.stroke();
   ctx.strokeStyle = "rgba(140,160,210,.45)"; ctx.strokeRect(toX(lo()), toY(hi()), (hi() - lo()) * view.s, (hi() - lo()) * view.s);
+  if (show.galaxy && G) drawGalaxy();
   if (!V || !V.ok) return;
   const names = show.labels;
   if (show.others && V.others) {
@@ -204,8 +282,9 @@ cv.addEventListener("pointermove", ev => {
   $("gmapcoord").textContent = mx >= lo() && mx <= hi() && my >= lo() && my <= hi() ? `[${mx}, ${my}]` : "";
   let best = null, bd = Infinity;
   for (const h of hits) { const d = Math.hypot(h.x - px, h.y - py); if (d <= h.r && d < bd) { bd = d; best = h; } }
-  if (!best) { tip.style.visibility = "hidden"; return; }
-  tip.innerHTML = best.html; tip.style.visibility = "visible";
+  const html = best ? best.html : galaxyHit(px, py);
+  if (!html) { tip.style.visibility = "hidden"; return; }
+  tip.innerHTML = html; tip.style.visibility = "visible";
   const tw = tip.offsetWidth, th = tip.offsetHeight;
   tip.style.left = Math.min(px + 14, W - tw - 6) + "px"; tip.style.top = Math.max(py - th - 10, 6) + "px";
 });
@@ -217,7 +296,8 @@ function jump(x, y) { moved = true; view.cx = x; view.cy = y; view.s = Math.max(
 function stamp() {
   if (!V || !V.at) { $("gmapread").textContent = ""; return; }
   const ago = t => { if (!t) return "not read yet"; const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : new Date(t * 1000).toLocaleString(); };
-  $("gmapread").textContent = `Account ${ago(V.at.user)} · Stations ${ago(V.at.stations)} · Entrances ${ago(V.at.dungeons)}`;
+  $("gmapread").textContent = `Account ${ago(V.at.user)} · Stations ${ago(V.at.stations)} · Entrances ${ago(V.at.dungeons)}` +
+    (G ? ` · Galaxy ${ago(G.at)}` : "");
 }
 async function load() {
   if (busy) return; busy = true;
@@ -227,10 +307,13 @@ async function load() {
 }
 
 function render() {
-  stamp(); paintToggles();
+  stamp(); paintToggles(); paintGalaxy();
+  if (show.galaxy) loadGalaxy();
   if (!V.ok) { $("gmapmsg").innerHTML = `<div class="empty">${esc(V.why || "No data yet.")}</div>`; draw(); return; }
   const msgs = [...(V.errors || [])];
   if (V.user_known && !V.squadron) msgs.push("You are not in a squadron, so there are no Squadron Space Stations to show.");
+  const gs = GS || V.galaxy;
+  if (show.galaxy && gs && gs.stale && !gs.busy) msgs.push(`The full galaxy is from ${new Date(gs.at * 1000).toLocaleDateString()}; a newer copy could not be read${gs.error ? " (" + gs.error + ")" : ""}.`);
   $("gmapmsg").innerHTML = msgs.map(e => `<div class="warnt">${esc(e)}</div>`).join("");
   $("gmapnstations").textContent = V.stations.length ? `(${V.stations.length})` : "";
   $("gmapnothers").textContent = V.others.length ? `(${V.others.length} from ${V.others_squadrons} squadrons)` : "";
