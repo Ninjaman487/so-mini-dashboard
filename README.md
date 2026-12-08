@@ -29,6 +29,7 @@ and replace the old one. Your saved history is kept.
 - **Progress** (off for now): net worth, income per hour and the minigame leaderboards. Its wave, kill and time
   details are not in the game API. It comes back by setting `GameReader.PROGRESS_TAB = True`.
 - **Dungeons**: the solo dungeon entrances that pay the most relics today and an upgrade what-if, from the game API.
+  Prioritize can rank and plan by Obsidian, Ivory, Iron, Onyx or All Dungeon Powers instead of relics.
 - **Squad Bonuses**: what every squadron gives its members, by source.
 - **Crafting**: what a craft is worth at your levels, what an anomaly would add to your items, and how new Sensors change Voyager rewards.
 - **Map**: the galaxy with toggles for the Starter systems, your squadron's Space Stations and their range, every other

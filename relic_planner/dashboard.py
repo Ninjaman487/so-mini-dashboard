@@ -127,7 +127,7 @@ class DungeonsAddon(Addon):
                           "why": "Reading the game API…" if busy else (error or "No data yet.")})
         try:
             v = build(data, max_here=limit("max_here"), max_station=limit("max_station"),
-                      chosen=[c for c in (query.get("pick") or "").split(",") if c])
+                      chosen=[c for c in (query.get("pick") or "").split(",") if c], by=query.get("by"))
         except Exception as exc:  # noqa: BLE001 - shown on the page
             return _json({"ok": False, "updating": busy, "why": f"Could not plan: {exc}"})
         v["updating"] = busy

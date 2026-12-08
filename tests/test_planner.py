@@ -247,3 +247,32 @@ def test_read_api_adds_pvp_buffs_without_changing_the_plan():
             return 1000, {"battlefield": [{"rewards": {"bonus": "battling", "amount": 15}}]}
     data = read_api(_API())
     assert data["pvp"]["stats"]["battling"] == 15
+
+
+def test_ranking_and_plan_can_put_a_dungeon_power_first():
+    from relic_planner import powers as PW
+    from relic_planner.planner import sequential_plan
+    from relic_planner.view import build
+    gather = dungeon(["gather"] * 3, weak="thermal", id="g")
+    explore = dungeon(["explore"] * 3, weak="thermal", id="e")
+    ds = [gather, explore]
+    for kind, first, d in (("ivory", "g", gather), ("onyx", "e", explore)):
+        picks = evaluate(STATS, ds, RelicModel(), 10, by=kind)
+        assert picks[0].dungeon["_id"] == first
+        assert picks[0].value == PW.for_run(picks[0].run, d)[kind] > 0 and picks[1].value == 0
+        assert picks[0].relics == RelicModel().predict(picks[0].run, 0)   # relics stay relics
+        stats = dict(STATS, recent_clears=[10, 10, 10], highest_cleared=10)
+        assert sequential_plan(stats, ds, RelicModel(), 1, by=kind)[0].pick.dungeon["_id"] == first
+    # all four together, and an unknown choice falls back to relics
+    top = evaluate(STATS, ds, RelicModel(), 10, by="powers")[0]
+    assert top.by == "powers" and top.value == sum(PW.for_run(top.run, top.dungeon).values())
+    assert [p.dungeon["_id"] for p in evaluate(STATS, ds, RelicModel(), 10, by="nope")] == \
+           [p.dungeon["_id"] for p in evaluate(STATS, ds, RelicModel(), 10)]
+    import json
+    from pathlib import Path
+    snap = json.loads((Path(__file__).resolve().parent / "example_snapshot.json").read_text())
+    v = build(snap, by="ivory")
+    assert v["by"] == "ivory" and v["plan_value"] == sum(p["powers"]["ivory"] for p in v["plan"])
+    usable = [r for r in v["entrances"] if r["usable"] and not r["too_far"]]
+    assert [r["value"] for r in usable] == sorted((r["value"] for r in usable), reverse=True)
+    assert build(snap)["by"] == "relics"

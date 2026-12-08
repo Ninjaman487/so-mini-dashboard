@@ -5,7 +5,7 @@ import math
 import time
 
 from . import formulas as F
-from .planner import POWERUP_NAMES, evaluate, next_clears, sequential_plan
+from .planner import POWERUP_NAMES, evaluate, next_clears, priority, sequential_plan
 from . import powers as PW
 from .relic_model import check_logs
 
@@ -24,7 +24,8 @@ def _coords(d: dict):
 
 
 def _pu(p, owned: dict) -> dict:
-    """The Power-Up that would add the most relics to this run, on top of the no-Power-Up figure."""
+    """The Power-Up that would add the most of what the plan puts first (relics or Dungeon Powers) to this
+    run, on top of the no-Power-Up figure."""
     if not p.powerup or p.gain_from_powerup <= 0:
         return {"powerup": None, "powerup_gain": 0, "powerup_owned": None}
     return {"powerup": POWERUP_NAMES.get(p.powerup, p.powerup), "powerup_gain": round(p.gain_from_powerup),
@@ -37,10 +38,12 @@ def stats_note(data: dict) -> str | None:
 
 
 def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
-          max_station: float | None = None, chosen: list[str] | None = None) -> dict:
+          max_station: float | None = None, chosen: list[str] | None = None, by: str | None = None) -> dict:
+    """``by`` is what the ranking and plan put first: relics (default), obsidian, ivory, iron, onyx or powers."""
+    by = priority(by)
     stats = data.get("stats")
     out = {"ok": bool(stats), "read_at": data.get("now") or time.time(), "stats_at": data.get("stats_at"),
-           "source": data.get("source"), "stats_note": stats_note(data), "errors": data.get("errors") or []}
+           "source": data.get("source"), "stats_note": stats_note(data), "errors": data.get("errors") or [], "by": by}
     if not stats:
         out["why"] = "Your solo dungeon stats are not in the game API data yet."
         return out
@@ -49,14 +52,14 @@ def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
     boost = model.reward_boost
     owned = data.get("powerups") or {}
     picks = evaluate(stats, data.get("dungeons") or [], model, start, owned, now=data.get("now") or time.time(),
-                     max_here=max_here, max_station=max_station)
+                     max_here=max_here, max_station=max_station, by=by)
     runs_done = data.get("daily_runs") or 0
     runs_left = max(0, F.SOLO_MAX_DAILY_RUNS - runs_done)
     open_ids = {d.get("_id") for d in data.get("dungeons") or []}
     only = {c for c in chosen or [] if c in open_ids} or None
     seq = sequential_plan(stats, data.get("dungeons") or [], model, runs_left, owned,
                           now=data.get("now") or time.time(), max_here=max_here, max_station=max_station,
-                          only=only)
+                          only=only, by=by)
     in_plan = {id(st.pick.dungeon): i for i, st in enumerate(seq)}
     recent = stats.get("recent_clears") or []
     highest = stats.get("highest_cleared") or 0
@@ -74,7 +77,7 @@ def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
             "reward_modifier": d.get("reward_modifier") or 0, "difficulty_modifier": d.get("difficulty_modifier") or 0,
             "boss_weakness": d.get("boss_weakness"), "levels": len(p.run.levels_cleared),
             "highest": p.run.highest_cleared, "ends": p.run.end_reason, "weak_stats": sorted(set(p.run.weak_stats)),
-            "relics": round(p.relics), "powers": PW.for_run(p.run, d, boost), **_pu(p, owned),
+            "relics": round(p.relics), "value": round(p.value), "powers": PW.for_run(p.run, d, boost), **_pu(p, owned),
         })
     out.update({
         "start_level": start, "entry_cost": F.entry_cost(start), "runs_done": runs_done,
@@ -82,8 +85,9 @@ def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
         "runs_max": F.SOLO_MAX_DAILY_RUNS, "relics_held": data.get("relics"),
         "reward_boost": stats.get("reward_boost"), "pvp": data.get("pvp"), "entrances": rows,
         "plan_relics": round(sum(st.pick.relics for st in seq)),
+        "plan_value": round(sum(st.pick.value for st in seq)),
         "plan": [{"system": _name(st.pick.dungeon), "access": st.pick.access, "start_level": st.start_level,
-                  "next_start": st.next_start, "relics": round(st.pick.relics), "levels": len(st.pick.run.levels_cleared),
+                  "next_start": st.next_start, "relics": round(st.pick.relics), "value": round(st.pick.value), "levels": len(st.pick.run.levels_cleared),
                   "highest": st.pick.run.highest_cleared, "expires_in": st.pick.expires_in,
                   "powers": PW.for_run(st.pick.run, st.pick.dungeon, boost),
                   "reward_modifier": st.pick.dungeon.get("reward_modifier") or 0,

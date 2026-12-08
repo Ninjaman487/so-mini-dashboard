@@ -18,6 +18,9 @@ tr.dg-off td { color:var(--muted); }
 .dg-t td.n, .dg-t th.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .dg-bar { display:flex; gap:8px; align-items:center; }
 .dg-lim { display:flex; flex-wrap:wrap; gap:14px; align-items:center; margin:10px 0 2px; font-size:13px; }
+.dg-lim select { font:inherit; padding:4px 6px; border-radius:6px; border:1px solid var(--axis); background:var(--surface); color:var(--ink); }
+.dg-t th.dg-sort { cursor:pointer; } .dg-t th.dg-sort:hover { color:var(--ink); }
+.dg-t th.dg-on, .dg-t tr:not(.dg-off) td.dg-on, .dg-kv .dg-on { color:var(--c0); }
 .dg-lim input { width:90px; font:inherit; padding:4px 6px; border-radius:6px; border:1px solid var(--axis); background:var(--surface); color:var(--ink); }
 
 </style>
@@ -28,7 +31,10 @@ tr.dg-off td { color:var(--muted); }
     <div class="dg-bar"><h2 style="flex:1">Solo dungeons</h2>
       <span class="mut" id="dgread"></span><button class="btn" id="dgdetail">Details: off</button><button class="btn" id="dgrefresh">Refresh</button></div>
     <div id="dgmsg"></div>
-    <div class="dg-lim"><b>Max travel</b>
+    <div class="dg-lim"><label><b>Prioritize</b> <select id="dgby" title="What the ranking and today's plan put first. Upgrades are still judged on relics.">
+        <option value="relics">Relics</option><option value="obsidian">Obsidian</option><option value="ivory">Ivory</option>
+        <option value="iron">Iron</option><option value="onyx">Onyx</option><option value="powers">All Dungeon Powers</option></select></label>
+      <b>Max travel</b>
       <label>from you <input id="dgmaxhere" type="number" min="0" step="500" placeholder="any"> ly</label>
       <label>from nearest station <input id="dgmaxst" type="number" min="0" step="500" placeholder="any"> ly</label>
       <span class="mut" title="Farther entrances are left out of the plan.">ⓘ</span></div>
@@ -65,6 +71,14 @@ const lim = {here: localStorage.getItem("dg-maxhere") || "", st: localStorage.ge
 $("dgmaxhere").value = lim.here; $("dgmaxst").value = lim.st;
 for (const [id, key, k] of [["dgmaxhere", "dg-maxhere", "here"], ["dgmaxst", "dg-maxst", "st"]])
   $(id).onchange = () => { lim[k] = $(id).value.trim(); localStorage.setItem(key, lim[k]); load(false); };
+const BY = {relics:"Relics", obsidian:"Obsidian", ivory:"Ivory", iron:"Iron", onyx:"Onyx", powers:"Dungeon Powers"};
+let by = BY[localStorage.getItem("dg-by")] ? localStorage.getItem("dg-by") : "relics";
+$("dgby").value = by;
+const setBy = v => { by = BY[v] ? v : "relics"; $("dgby").value = by; localStorage.setItem("dg-by", by); load(false); };
+$("dgby").onchange = () => setBy($("dgby").value);
+// Is this resource column the one the ranking puts first? "powers" lights up all four Dungeon Power columns.
+const on = k => (V && V.by || by) === k || ((V && V.by || by) === "powers" && k !== "relics") ? " dg-on" : "";
+const unit = () => (V && V.by || "relics") === "relics" ? "" : " " + BY[V.by];
 let picks = JSON.parse(localStorage.getItem("dg-pick") || "[]");
 const savePicks = () => localStorage.setItem("dg-pick", JSON.stringify(picks));
 const ly = v => v == null ? '<span class="mut">?</span>' : short(Math.round(v)) + " ly";
@@ -84,6 +98,7 @@ async function load(refresh) {
   if (lim.here !== "") q.set("max_here", lim.here);
   if (lim.st !== "") q.set("max_station", lim.st);
   if (picks.length) q.set("pick", picks.join(","));
+  if (by !== "relics") q.set("by", by);
   try { V = await api("/api/dungeons" + (q.toString() ? "?" + q : "")); at = Date.now(); render(); }
   catch (e) { $("dgmsg").innerHTML = `<div class="empty">Could not reach the dashboard server (${esc(e.message)}).</div>`; }
   finally { busy = false; stamp(); clearTimeout(poll); if (again) load(false); else if (V && V.updating) poll = setTimeout(() => load(false), 3000); }
@@ -121,15 +136,16 @@ function render() {
     : `${V.runs_max - V.runs_done} left` + (plan.length ? ` · next start ${V.start_after_plan}` : ""))
     + (V.manual ? ` · your picks <button class="btn" id="dgauto" style="padding:1px 8px;font-size:12px">Auto</button>` : "");
   if ($("dgauto")) $("dgauto").onclick = () => { picks = []; savePicks(); load(false); };
-  const kv = rows => `<div class="dg-kv">${rows.filter(Boolean).map(([k, v, x]) => `<span class="k${x ? " dg-x" : ""}">${k}</span><span class="v${x ? " dg-x" : ""}">${v}</span>`).join("")}</div>`;
+  const kv = rows => `<div class="dg-kv">${rows.filter(Boolean).map(([k, v, x, res]) => `<span class="k${x ? " dg-x" : ""}${res ? on(res) : ""}">${k}</span><span class="v${x ? " dg-x" : ""}${res ? on(res) : ""}">${v}</span>`).join("")}</div>`;
   $("dgplan").innerHTML = plan.length ? plan.map((r, i) => `<div class="dg-pick">
       <div style="display:flex;justify-content:space-between;gap:8px"><b>${i + 1}. ${esc(r.system)}</b>${access(r.access)}</div>
-      <div class="r">${short(r.relics)} <span class="mut" style="font-size:13px;font-weight:500">relics</span></div>
+      <div class="r">${short(V.by && V.by !== "relics" ? r.value : r.relics)} <span class="mut" style="font-size:13px;font-weight:500">${V.by && V.by !== "relics" ? esc(BY[V.by]) : "relics"}</span></div>
       ${kv([["Levels", `${r.start_level} → ${r.highest}`], ["Closes in", leftCell(r.expires_in)], ["Reward", pct(r.reward_modifier), 1],
             ["Weakness", esc(r.boss_weakness || "–"), 1],
-            ["Power-Up", r.powerup ? `${esc(r.powerup)} <span class="pos">+${short(r.powerup_gain)}</span>${r.powerup_owned != null ? ` <span class="mut">(have ${num(r.powerup_owned)})</span>` : ""}` : "–"],
-            ["Obsidian", num(r.powers?.obsidian ?? 0)], ["Ivory", num(r.powers?.ivory ?? 0)],
-            ["Iron", num(r.powers?.iron ?? 0)], ["Onyx", num(r.powers?.onyx ?? 0)],
+            ["Power-Up", r.powerup ? `${esc(r.powerup)} <span class="pos">+${short(r.powerup_gain)}${esc(unit())}</span>${r.powerup_owned != null ? ` <span class="mut">(have ${num(r.powerup_owned)})</span>` : ""}` : "–"],
+            ["Relics", num(r.relics), 0, "relics"],
+            ["Obsidian", num(r.powers?.obsidian ?? 0), 0, "obsidian"], ["Ivory", num(r.powers?.ivory ?? 0), 0, "ivory"],
+            ["Iron", num(r.powers?.iron ?? 0), 0, "iron"], ["Onyx", num(r.powers?.onyx ?? 0), 0, "onyx"],
             ["From you", ly(r.dist_here)], ["From station", ly(r.dist_station)], ["Coordinates", esc(r.coords || "–")]])}
     </div>`).join("")
     : `<div class="empty">${V.runs_done >= V.runs_max ? "No runs left today." : "No entrances in reach."}</div>`;
@@ -138,20 +154,21 @@ function render() {
   const entsBox = $("dgents").querySelector(".dg-scroll"), entsTop = entsBox ? entsBox.scrollTop : 0;
   const entsHtml = V.entrances.length ? `<div class="dg-scroll"><table class="dg-tight"><tr><th title="Tick to choose your own plan">Plan</th><th>System</th><th class="n">Coordinates</th><th>Access</th><th class="n" title="Distance from you">You</th><th class="n" title="Distance from nearest station">Station</th><th class="n">Closes</th><th class="dg-x">Rooms</th>
       <th class="n dg-x">Reward</th><th class="n dg-x" title="Difficulty">Diff.</th><th class="dg-x">Weakness</th><th class="n">Levels</th><th class="dg-x">Ends on</th>
-      <th class="n">Relics</th><th class="n" title="Obsidian">Obs</th><th class="n" title="Ivory">Ivo</th><th class="n">Iron</th><th class="n">Onyx</th><th class="n" title="Next start level">Next</th><th>Best Power-Up</th></tr>
+      ${[["relics", "Relics"], ["obsidian", "Obs"], ["ivory", "Ivo"], ["iron", "Iron"], ["onyx", "Onyx"]].map(([k, t]) => `<th class="n dg-sort${on(k)}" data-by="${k}" title="${BY[k]}: click to put it first">${t}</th>`).join("")}<th class="n" title="Next start level">Next</th><th>Best Power-Up</th></tr>
     ${V.entrances.map(r => `<tr class="${r.usable && !r.too_far ? "" : "dg-off"}"><td><input type="checkbox" class="dg-cb" data-id="${esc(r.id || "")}"${(V.manual ? r.picked : r.in_plan) ? " checked" : ""}${r.usable && r.id ? "" : " disabled"}></td><td>${r.in_plan ? "★ " : ""}${esc(r.system)}${!r.usable ? ' <span class="mut">(ran)</span>' : r.too_far ? ' <span class="mut">(too far)</span>' : ""}</td><td class="n">${esc(r.coords || "–")}</td>
       <td>${access(r.access)}</td><td class="n">${ly(r.dist_here)}</td><td class="n" title="${esc(r.station || "")}">${ly(r.dist_station)}</td><td class="n">${leftCell(r.expires_in)}</td><td class="dg-rooms dg-x">${rooms(r.rooms)}</td>
       <td class="n dg-x">${pct(r.reward_modifier)}</td><td class="n dg-x">${pct(r.difficulty_modifier)}</td><td class="dg-x">${esc(r.boss_weakness || "–")}</td>
-      <td class="n">${r.highest ? `${V.start_level} → ${r.highest}` : "–"}</td><td class="dg-x">${ends(r)}</td><td class="n">${short(r.relics)}</td>
-      ${["obsidian", "ivory", "iron", "onyx"].map(k => `<td class="n">${r.powers ? num(r.powers[k] ?? 0) : "–"}</td>`).join("")}
+      <td class="n">${r.highest ? `${V.start_level} → ${r.highest}` : "–"}</td><td class="dg-x">${ends(r)}</td><td class="n${on("relics")}">${short(r.relics)}</td>
+      ${["obsidian", "ivory", "iron", "onyx"].map(k => `<td class="n${on(k)}">${r.powers ? num(r.powers[k] ?? 0) : "–"}</td>`).join("")}
       <td class="n">${r.next_start}${r.next_start !== V.start_level ? ` <span class="mut">(${r.next_start > V.start_level ? "+" : ""}${r.next_start - V.start_level})</span>` : ""}</td>
-      <td>${r.powerup ? `${esc(r.powerup)} <span class="pos">+${short(r.powerup_gain)}</span>` : "–"}</td></tr>`).join("")}</table></div>`
+      <td>${r.powerup ? `${esc(r.powerup)} <span class="pos">+${short(r.powerup_gain)}${esc(unit())}</span>` : "–"}</td></tr>`).join("")}</table></div>`
     : `<div class="empty">No solo dungeon entrances are open.</div>`;
   if (entsHtml !== $("dgents").dataset.html) {
     $("dgents").innerHTML = entsHtml; $("dgents").dataset.html = entsHtml;
   }
   if (V.manual) { const open = new Set(V.entrances.map(r => r.id)); const kept = picks.filter(id => open.has(id)); if (kept.length !== picks.length) { picks = kept; savePicks(); } }
   else if (picks.length) { picks = []; savePicks(); }
+  for (const th of $("dgents").querySelectorAll("th.dg-sort")) th.onclick = () => setBy(th.dataset.by === by ? "relics" : th.dataset.by);
   for (const cb of $("dgents").querySelectorAll(".dg-cb")) cb.onchange = () => {
     if (!V.manual) picks = V.entrances.filter(r => r.in_plan && r.id).map(r => r.id);
     picks = cb.checked ? [...new Set([...picks, cb.dataset.id])] : picks.filter(id => id !== cb.dataset.id);

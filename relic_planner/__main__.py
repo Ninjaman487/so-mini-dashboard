@@ -9,8 +9,12 @@ import time
 from pathlib import Path
 
 from . import formulas as F
-from .planner import POWERUP_NAMES, evaluate, todays_plan
+from .planner import POWERUP_NAMES, PRIORITIES, evaluate, todays_plan
 from .relic_model import check_logs
+
+
+LABELS = {"relics": "Relics", "obsidian": "Obsidian", "ivory": "Ivory", "iron": "Iron", "onyx": "Onyx",
+          "powers": "All Dungeon Powers"}
 
 
 def _dur(sec: float | None) -> str:
@@ -99,6 +103,8 @@ def main(argv=None) -> int:
                     help="Skip entrances farther than this from where you are (unless a station is close enough)")
     ap.add_argument("--max-station-travel", type=float, metavar="LY",
                     help="Skip entrances farther than this from your nearest station (unless you are close enough)")
+    ap.add_argument("--by", choices=PRIORITIES, default="relics",
+                    help="What to put first: relics (default), one Dungeon Power, or powers for all four together")
     ap.add_argument("--all", action="store_true", help="List every entrance, not just the top 10")
     ap.add_argument("--json", action="store_true", help="Print the ranking as JSON")
     ap.add_argument("--upgrades", action="store_true",
@@ -131,13 +137,13 @@ def main(argv=None) -> int:
     if a.upgrades:
         return show_upgrades(data, stats, start, model)
     picks = evaluate(stats, data.get("dungeons") or [], model, start, data.get("powerups") or {},
-                     now=data.get("now") or time.time(), max_here=a.max_travel, max_station=a.max_station_travel)
+                     now=data.get("now") or time.time(), max_here=a.max_travel, max_station=a.max_station_travel, by=a.by)
     runs_done = data.get("daily_runs") or 0
     runs_left = max(0, F.SOLO_MAX_DAILY_RUNS - runs_done)
     from .planner import sequential_plan
     seq = sequential_plan(stats, data.get("dungeons") or [], model, runs_left, data.get("powerups") or {},
                           now=data.get("now") or time.time(), max_here=a.max_travel,
-                          max_station=a.max_station_travel, avoid_travel=a.avoid_travel)
+                          max_station=a.max_station_travel, avoid_travel=a.avoid_travel, by=a.by)
     plan = [st.pick for st in seq]
     plan_ids = {id(p.dungeon) for p in plan}
 
@@ -146,6 +152,7 @@ def main(argv=None) -> int:
             "system": _name(p.dungeon), "id": p.dungeon.get("_id"), "relics": round(p.relics, 1),
             "levels_cleared": len(p.run.levels_cleared), "highest": p.run.highest_cleared,
             "ends": p.run.end_reason, "best_powerup": p.powerup, "powerup_gain": round(p.gain_from_powerup, 1),
+            "by": a.by, "value": round(p.value, 1),
             "access": p.access,
             "expires_in_s": p.expires_in, "usable": p.usable, "in_plan": id(p.dungeon) in plan_ids,
             "dist_here_ly": p.dist_here, "dist_station_ly": p.dist_station, "too_far": p.too_far,
@@ -153,13 +160,16 @@ def main(argv=None) -> int:
         return 0
 
     unit = "relics" if model.fitted else "score"
-    print(f"Start level {start}   entry cost {_num(F.entry_cost(start))} credits")
+    gain_unit = "" if a.by == "relics" else f" {LABELS[a.by]}"
+    print(f"Start level {start}   entry cost {_num(F.entry_cost(start))} credits"
+          + (f"   sorted by {LABELS[a.by]}" if a.by != "relics" else ""))
     print()
     if not picks:
         print("No solo dungeon entrances are open. Explore new systems (or send the Voyager) to find some.")
         return 0
     head = f"{'#':>2}  {'System':22} {'Access':8} {'From you':>9} {'From stn':>9} {'Expires':>8} {'Rooms':11} {'Rwd':>4} {'Diff':>4} {'Weak':10} " \
-           f"{'Lvls':>4} {'Top':>4} {'Ends on':15} {unit.capitalize():>8}  Best Power-Up (extra)"
+           f"{'Lvls':>4} {'Top':>4} {'Ends on':15} {unit.capitalize():>8}" \
+           + ("" if a.by == "relics" else f" {LABELS[a.by][:8]:>8}") + "  Best Power-Up (extra)"
     print(head)
     print("-" * len(head))
     for i, p in enumerate(picks if a.all else picks[:10], 1):
@@ -168,11 +178,12 @@ def main(argv=None) -> int:
         end = "cap" if p.run.capped else (p.run.end_reason or "").replace("_", " ")
         if p.run.weak_stats:
             end += f" ({'/'.join(sorted(set(p.run.weak_stats)))})"
-        pu = f"{POWERUP_NAMES.get(p.powerup, p.powerup)} (+{_num(p.gain_from_powerup)})" if p.powerup else "-"
+        pu = f"{POWERUP_NAMES.get(p.powerup, p.powerup)} (+{_num(p.gain_from_powerup)}{gain_unit})" if p.powerup else "-"
         print(f"{i:>2}{mark} {_name(d):22} {p.access:8} {_ly(p.dist_here):>9} {_ly(p.dist_station):>9} {_dur(p.expires_in):>8} {_rooms(d):11} "
               f"{d.get('reward_modifier', 0):>+4} {d.get('difficulty_modifier', 0):>+4} "
               f"{str(d.get('boss_weakness') or '-')[:10]:10} {len(p.run.levels_cleared):>4} "
-              f"{p.run.highest_cleared:>4} {end[:15]:15} {_num(p.relics):>8}  {pu}")
+              f"{p.run.highest_cleared:>4} {end[:15]:15} {_num(p.relics):>8}"
+              f"{'' if a.by == 'relics' else f' {_num(p.value):>8}'}  {pu}")
     print()
     if runs_left == 0:
         print("No runs left today (reset 00:00 UTC).")
@@ -184,7 +195,7 @@ def main(argv=None) -> int:
             p = st.pick
             dist = f"  {_ly(p.dist_here)} / {_ly(p.dist_station)} stn" if p.access == "travel" else ""
             owned = (data.get("powerups") or {}).get(p.powerup) if p.powerup else None
-            pu = (f"  {POWERUP_NAMES[p.powerup]} +{_num(p.gain_from_powerup)}"
+            pu = (f"  {POWERUP_NAMES[p.powerup]} +{_num(p.gain_from_powerup)}{gain_unit}"
                   f" (have {owned if owned is not None else '?'})") if p.powerup else ""
             from .view import _coords
             from .powers import for_run
