@@ -4,8 +4,9 @@
 .dg-plan { display:grid; grid-template-columns:repeat(auto-fill,minmax(290px,1fr)); gap:10px; }
 .dg-pick { border:1px solid var(--ring); border-radius:10px; padding:10px 12px; }
 .dg-pick .r { font-size:22px; font-weight:650; font-variant-numeric:tabular-nums; margin:2px 0 6px; }
-.dg-kv { display:grid; grid-template-columns:auto 1fr; gap:2px 12px; font-size:13px; }
-.dg-kv .k { color:var(--ink2); } .dg-kv .v { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.dg-kv { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:2px 12px; font-size:13px; }
+.dg-kv .k { color:var(--ink2); white-space:nowrap; }
+.dg-kv .v { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .dg-rooms { font:12px ui-monospace,Consolas,monospace; letter-spacing:1px; }
 .dg-tag { font-size:11.5px; border-radius:999px; padding:1px 8px; border:1px solid var(--ring); color:var(--ink2); white-space:nowrap; }
 .dg-tag.here { color:var(--good); border-color:var(--good); } .dg-tag.travel { color:var(--warn); border-color:var(--warn); }
@@ -142,7 +143,7 @@ function render() {
       <div class="r">${short(V.by && V.by !== "relics" ? r.value : r.relics)} <span class="mut" style="font-size:13px;font-weight:500">${V.by && V.by !== "relics" ? esc(BY[V.by]) : "relics"}</span></div>
       ${kv([["Levels", `${r.start_level} → ${r.highest}`], ["Closes in", leftCell(r.expires_in)], ["Reward", pct(r.reward_modifier), 1],
             ["Weakness", esc(r.boss_weakness || "–"), 1],
-            ["Power-Up", r.powerup ? `${esc(r.powerup)} <span class="pos">+${short(r.powerup_gain)}${esc(unit())}</span>${r.powerup_owned != null ? ` <span class="mut">(have ${num(r.powerup_owned)})</span>` : ""}` : "–"],
+            ["Power-Up", r.powerup ? `<span title="${esc(r.powerup)}: +${num(r.powerup_gain)}${esc(unit())}${r.powerup_owned != null ? `, you have ${num(r.powerup_owned)}` : ""}">${esc(r.powerup)} <span class="pos">+${short(r.powerup_gain)}</span>${r.powerup_owned != null ? ` <span class="mut">(${num(r.powerup_owned)})</span>` : ""}</span>` : "–"],
             ["Relics", num(r.relics), 0, "relics"],
             ["Obsidian", num(r.powers?.obsidian ?? 0), 0, "obsidian"], ["Ivory", num(r.powers?.ivory ?? 0), 0, "ivory"],
             ["Iron", num(r.powers?.iron ?? 0), 0, "iron"], ["Onyx", num(r.powers?.onyx ?? 0), 0, "onyx"],
