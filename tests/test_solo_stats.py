@@ -69,3 +69,14 @@ def test_api_stats_need_every_stat():
     later = dict(solo_from_user({k: v for k, v in USER.items() if k != "droids"}), now=30)
     keep_stats(later, full)                       # a read without stats keeps the last ones
     assert later["stats"] == full["stats"] and later["stats_at"] == 10
+
+
+def test_skills_sent_as_objects_give_the_same_stats():
+    import copy
+    obj = copy.deepcopy(USER)
+    obj["skills"] = {k: {"level": v} for k, v in USER["skills"].items()}
+    obj["skills"]["dungeon_battle_boost"] = {"level": 20}
+    plain = copy.deepcopy(USER)
+    plain["skills"]["dungeon_battle_boost"] = 20
+    assert solo_stats_from_user(obj) == solo_stats_from_user(plain)
+    assert solo_stats_from_user(plain)["damage"] > solo_stats_from_user(USER)["damage"]   # the tech counts

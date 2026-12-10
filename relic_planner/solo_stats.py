@@ -119,8 +119,9 @@ def gathering_bonus(user: dict) -> float | None:
 
 def _gather_exact(user: dict) -> float | None:
     ship, sk, dn = user.get("ship") or {}, user.get("skills") or {}, user.get("dungeons") or {}
-    gather = _setup(dn, "gathering", "gather", _num(sk, "dungeon_gather_boost"))
-    drop = [_num(sk, "gathering_rare_base_drop"), _num(sk, "gathering_common_base_drop")]
+    sk = sk if isinstance(sk, dict) else {}
+    gather = _setup(dn, "gathering", "gather", skill_value(sk.get("dungeon_gather_boost")))
+    drop = [skill_value(sk.get("gathering_rare_base_drop")), skill_value(sk.get("gathering_common_base_drop"))]
     laser, probes = _num(ship, "laser", "value"), _num(ship, "probes", "value")
     droids = user.get("droids")
     if not gather or None in drop or laser is None or probes is None or not isinstance(droids, list):
@@ -167,32 +168,33 @@ def solo_stats_from_user(user: dict) -> dict | None:
     if not isinstance(user, dict):
         return None
     ship, sk, dn = user.get("ship") or {}, user.get("skills") or {}, user.get("dungeons") or {}
+    sk = sk if isinstance(sk, dict) else {}
     if not ship or not sk or not dn:
         return None
     val = lambda slot: _num(ship, slot, "value")
     st = user.get("stats") or {}
     parts = [_num(st, k) for k in ("power", "precision", "evasion", "hull", "available")]
     sb = sum(parts) // 4 if None not in parts else None
-    battle = _setup(dn, "battling", "battle", _num(sk, "dungeon_battle_boost"))
+    battle = _setup(dn, "battling", "battle", skill_value(sk.get("dungeon_battle_boost")))
     dragon = _pet(user, "Dragon")
     out = dict.fromkeys(STAT_NAMES)
 
-    atk = [_num(sk, "battling_weapon_boost"), _num(sk, "battling_precision_boost")]
+    atk = [skill_value(sk.get("battling_weapon_boost")), skill_value(sk.get("battling_precision_boost"))]
     if sb is not None and battle and val("weapon") is not None and None not in atk:
         out["damage"] = math.floor((sb + val("weapon")) * (1 + sum(atk) / 100) * dragon * battle)
-    dfn = [_num(sk, "battling_evasion_boost"), _num(sk, "battling_hull_boost")]
+    dfn = [skill_value(sk.get("battling_evasion_boost")), skill_value(sk.get("battling_hull_boost"))]
     clones = user.get("clones")
     if sb is not None and battle and val("shield") is not None and None not in dfn and isinstance(clones, list):
         out["hp"] = math.floor((sb + val("shield")) * (1 + sum(dfn) / 100) * len(clones) * dragon * battle)
 
-    explore = _setup(dn, "exploring", "explore", _num(sk, "dungeon_explore_boost"))
-    voy = _num(sk, "voyager_reward_boost")
+    explore = _setup(dn, "exploring", "explore", skill_value(sk.get("dungeon_explore_boost")))
+    voy = skill_value(sk.get("voyager_reward_boost"))
     if explore and voy is not None and val("engine") is not None and val("sensors") is not None:
         out["explore"] = math.floor((val("engine") + val("sensors")) * (1 + 2 * voy / 100)
                                     * _pet(user, "Owl") * explore)
 
-    craft = _setup(dn, "crafting", "craft", _num(sk, "dungeon_craft_boost"))
-    level, eff = _num(user, "levels", "crafting_level"), _num(sk, "base_module_efficiency_boost")
+    craft = _setup(dn, "crafting", "craft", skill_value(sk.get("dungeon_craft_boost")))
+    level, eff = _num(user, "levels", "crafting_level"), skill_value(sk.get("base_module_efficiency_boost"))
     values = [val(s) for s in SLOTS]
     mods = (user.get("base") or {}).get("modules")
     if craft and level is not None and eff is not None and None not in values and isinstance(mods, list):
