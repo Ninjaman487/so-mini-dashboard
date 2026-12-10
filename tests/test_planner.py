@@ -276,3 +276,51 @@ def test_ranking_and_plan_can_put_a_dungeon_power_first():
     usable = [r for r in v["entrances"] if r["usable"] and not r["too_far"]]
     assert [r["value"] for r in usable] == sorted((r["value"] for r in usable), reverse=True)
     assert build(snap)["by"] == "relics"
+
+
+def _real_run_2026_12_09():
+    """A real run of 9 Dec 2026: start 86, cleared through 101, failed the boss on 102, Reward +50%.
+    Rooms each level: craft, explore, gather, gather, prefight, boss. The game paid 9,076 Relics,
+    598 Obsidian, 1,278 Ivory, 639 Iron and 639 Onyx (Dungeon Reward Boost +84%)."""
+    import math
+    rooms = ["craft", "explore", "gather", "gather", "prefight", "boss"]
+    steps = []
+    for L in range(86, 103):
+        ok = L < 102
+        st = [{"type": t, "status": "cleared" if (ok or t != "boss") else "failed"} for t in rooms]
+        p = math.floor(0.22 * L * 1.84)
+        steps.append({"level": L, "steps": st, "rewards": {
+            "dungeon_relics": math.floor(2.2 * L * 1.5 * 1.84) if ok else 0,
+            "obsidian_power": p if ok else 0, "ivory_power": 2 * p, "iron_power": p, "onyx_power": p}})
+    return {"reward_modifier": 50, "steps": steps}
+
+
+def test_boost_is_taken_from_the_newest_log_when_the_read_misses_it():
+    from relic_planner.relic_model import check_logs, log_boost
+    from relic_planner import powers as PW
+    row = _real_run_2026_12_09()
+    assert log_boost(row) == 84
+    assert sum(x["rewards"]["dungeon_relics"] for x in row["steps"]) == 9076
+    assert sum(x["rewards"]["obsidian_power"] for x in row["steps"]) == 598
+    for read in (None, 0, 45):
+        m = check_logs([row], read)
+        assert m.reward_boost == 84 and m.matched == m.checked == 17
+        assert "+84%" in m.describe()
+    assert check_logs([row], 84).boost_note() is None
+    assert check_logs([], None).reward_boost == 0
+    assert PW.check_logs([row], 84) == (17, 17)
+
+
+def test_reward_boost_is_read_in_any_shape_and_kept_with_old_stats():
+    from relic_planner.solo_stats import skill_value
+    from relic_planner.reader import solo_from_user
+    from relic_planner.dashboard import keep_stats
+    assert skill_value(84) == 84 and skill_value("84") == 84.0
+    assert skill_value({"level": 84}) == 84 and skill_value({"value": 6}) == 6
+    assert skill_value(True) is None and skill_value(None) is None and skill_value("x") is None
+    # No usable stats in this answer, but the skill is there: the boost still comes through.
+    got = solo_from_user({"skills": {"dungeon_reward_boost": {"level": 84}}})
+    assert got["reward_boost"] == 84
+    old = {"stats": {"damage": 1}, "now": 1}
+    keep_stats(got, old)
+    assert got["stats"]["reward_boost"] == 84 and "reward_boost" not in old["stats"]

@@ -36,6 +36,10 @@ def solo_from_user(user: dict) -> dict:
     solo = _first(dn, "solo", "soloDungeons") or {}
     pick = lambda *n: _first(dn, *n) if _first(dn, *n) is not None else _first(solo, *n)
     out = {}
+    from .solo_stats import reward_boost
+    boost = reward_boost(user)
+    if boost is not None:
+        out["reward_boost"] = boost
     stats = pick("soloPlayerStats", "playerStats", "stats")
     if isinstance(stats, dict) and stats:
         from .solo_stats import use_run_gather

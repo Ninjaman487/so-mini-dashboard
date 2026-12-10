@@ -125,16 +125,18 @@ function render() {
   $("dgmsg").innerHTML = (V.errors || []).map(e => `<div class="warnt">${esc(e)}</div>`).join("");
   $("dghead").innerHTML = [V.runs_known && ["Runs today", `${V.runs_done}/${V.runs_max}`], ["Start level", V.start_level],
     ["Entry cost", short(V.entry_cost) + " credits"], V.relics_held != null && ["Relics held", num(V.relics_held)],
-    ["Dungeon Reward Boost", V.reward_boost != null ? "+" + num(V.reward_boost) + "%" : "–"],
+    ["Dungeon Reward Boost", V.reward_boost != null ? "+" + num(V.reward_boost) + "%"
+      + (V.boost_note ? ` <span class="mut" title="${esc(V.boost_note)}">(from last run)</span>` : "")
+      : `<span class="mut" title="Not in your game API data, so Relics and Dungeon Powers are worked out at +0%.">not read</span>`],
     ["PvP Battlefield <span class=\"mut\">(Squad only)</span>", pvpCell(V.pvp)],
     ["Today's plan", short(V.plan_relics) + " relics"],
     ["Plan powers", V.plan_powers ? ["obsidian", "ivory", "iron", "onyx"].map(k => short(V.plan_powers[k])).join(" / ") : "–"]]
     .filter(Boolean).map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
 
   const plan = V.plan || [];
-  $("dgplansub").innerHTML = (!V.runs_known ? `up to ${V.runs_max} runs` + (plan.length ? ` · next start ${V.start_after_plan}` : "")
+  $("dgplansub").innerHTML = (!V.runs_known ? `up to ${V.runs_max} runs` + (plan.length ? ` · start level after these runs: ${V.start_after_plan}` : "")
     : V.runs_done >= V.runs_max ? "all runs used, reset at midnight UTC"
-    : `${V.runs_max - V.runs_done} left` + (plan.length ? ` · next start ${V.start_after_plan}` : ""))
+    : `${V.runs_max - V.runs_done} left` + (plan.length ? ` · start level after these runs: ${V.start_after_plan}` : ""))
     + (V.manual ? ` · your picks <button class="btn" id="dgauto" style="padding:1px 8px;font-size:12px">Auto</button>` : "");
   if ($("dgauto")) $("dgauto").onclick = () => { picks = []; savePicks(); load(false); };
   const kv = rows => `<div class="dg-kv">${rows.filter(Boolean).map(([k, v, x, res]) => `<span class="k${x ? " dg-x" : ""}${res ? on(res) : ""}">${k}</span><span class="v${x ? " dg-x" : ""}${res ? on(res) : ""}">${v}</span>`).join("")}</div>`;

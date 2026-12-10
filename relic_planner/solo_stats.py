@@ -33,6 +33,30 @@ def _num(d, *path):
     return d if isinstance(d, (int, float)) and not isinstance(d, bool) else None
 
 
+def skill_value(v) -> float | None:
+    """A skill level from the API: a number, a numeric string, or an object with level/value."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return v
+    if isinstance(v, str):
+        try:
+            return float(v)
+        except ValueError:
+            return None
+    if isinstance(v, dict):
+        for k in ("level", "value", "points", "current"):
+            if k in v:
+                return skill_value(v[k])
+    return None
+
+
+def reward_boost(user: dict | None) -> float | None:
+    """Dungeon Reward Boost (Technology skill, %) from /user, or None when the answer doesn't have it."""
+    sk = (user or {}).get("skills") if isinstance(user, dict) else None
+    return skill_value(sk.get("dungeon_reward_boost")) if isinstance(sk, dict) else None
+
+
 def _pet(user: dict, name: str) -> float:
     """1 + level/100 when the pet sits in a pet slot, else 1."""
     for s in user.get("pet_slots") or []:
@@ -119,7 +143,7 @@ def use_run_gather(stats: dict | None, user: dict | None) -> None:
     if g is not None and stats.get("gather") is not None:
         stats.setdefault("page_gather", stats["gather"])
         stats["gather"] = g
-    boost = _num(user.get("skills") or {}, "dungeon_reward_boost")
+    boost = reward_boost(user)
     if boost is not None:
         stats["reward_boost"] = boost
 
@@ -181,7 +205,7 @@ def solo_stats_from_user(user: dict) -> dict | None:
     bonus = gathering_bonus(user)
     if out["gather"] is not None and bonus is not None:
         out["page_gather"] = _gather_exact(user) * (1 + bonus / 100)
-    boost = _num(sk, "dungeon_reward_boost")
+    boost = reward_boost(user)
     if boost is not None:
         out["reward_boost"] = boost
 

@@ -33,6 +33,14 @@ def keep_stats(data: dict, old: dict | None):
     elif old and old.get("stats"):
         data.update(stats=old["stats"], stats_computed=old.get("stats_computed", False),
                     stats_at=old.get("stats_at") or old.get("now"))
+    # The Dungeon Reward Boost comes with every /user read, so it is never left behind with old stats.
+    boost = data.get("reward_boost")
+    if boost is None and old:
+        boost = old.get("reward_boost")
+    if boost is not None:
+        data["reward_boost"] = boost
+        if isinstance(data.get("stats"), dict):
+            data["stats"] = {**data["stats"], "reward_boost": boost}
 
 
 class DungeonsAddon(Addon):
