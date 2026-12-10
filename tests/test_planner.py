@@ -324,27 +324,3 @@ def test_reward_boost_is_read_in_any_shape_and_kept_with_old_stats():
     old = {"stats": {"damage": 1}, "now": 1}
     keep_stats(got, old)
     assert got["stats"]["reward_boost"] == 84 and "reward_boost" not in old["stats"]
-
-
-def test_sequential_plan_orders_runs_for_the_best_total(monkeypatch):
-    # The start level drops after a run; B is worth a lot less at the lower start, A isn't.
-    # Greedy (A first) gives 100 + 50; running B first gives 95 + 100.
-    from relic_planner import planner as PL
-    from relic_planner.sim import RunResult
-    A, B = {"_id": "A"}, {"_id": "B"}
-    worth = {("A", 65): 100, ("A", 60): 100, ("B", 65): 95, ("B", 60): 50}
-
-    def fake_evaluate(stats, dungeons, model, start, *a, **k):
-        out = []
-        for d in dungeons:
-            v = worth[(d["_id"], start)]
-            out.append(PL.Pick(dungeon=d, run=RunResult(start_level=start, levels_cleared=[60]), relics=v,
-                               powerup=None, gain_from_powerup=0, access="here", already_ran=False,
-                               expires_in=None, value=v))
-        return sorted(out, key=lambda p: -p.value)
-
-    monkeypatch.setattr(PL, "evaluate", fake_evaluate)
-    stats = {"recent_clears": [80, 80, 80, 70, 70, 70], "highest_cleared": 80}
-    seq = PL.sequential_plan(stats, [A, B], None, 2)
-    assert [s.pick.dungeon["_id"] for s in seq] == ["B", "A"]
-    assert [s.start_level for s in seq] == [65, 60]

@@ -140,48 +140,30 @@ def next_clears(recent: list[int] | None, highest_reached: int) -> list[int]:
     return (list(recent or []) + [highest_reached])[-RECENT_CLEARS_KEPT:]
 
 
-PLAN_CANDIDATES = 6   # best entrances at each start level tried in every order
-
-
 def sequential_plan(stats: dict, dungeons: list[dict], model: RelicModel, runs_left: int,
                     powerups_owned: dict | None = None, now: float | None = None,
                     max_here: float | None = None, max_station: float | None = None,
                     avoid_travel: bool = False, only: set | None = None, by: str = "relics") -> list[PlanStep]:
-    """Today's runs in order, each at the start level it will have, with the most ``by`` in total.
-
-    Each run changes your recent clears and so the next run's start level (often one lower, which
-    clears one more level). So the best entrance first is not always best overall: this tries every
-    order of the best few entrances at each start level and keeps the order with the highest total.
+    """Today's runs in order, each at the start level it will have, best first by ``by``.
     ``only`` limits it to picked entrances."""
-    recent0 = list(stats.get("recent_clears") or [])
-    highest0 = stats.get("highest_cleared") or 0
-    at_start: dict[int, list[Pick]] = {}
-
-    def pool(start: int) -> list[Pick]:
-        if start not in at_start:
-            picks = evaluate(stats, dungeons, model, start, None, now, max_here, max_station, by=by)
-            if only is not None:
-                at_start[start] = [p for p in picks if p.usable and p.dungeon.get("_id") in only]
-            else:
-                at_start[start] = [p for p in picks if p.usable and not p.too_far
-                                   and (p.access != "travel" or not avoid_travel)]
-        return at_start[start]
-
-    def best_from(recent: list[int], highest: int, used: frozenset, left: int) -> tuple[float, list[PlanStep]]:
-        if left <= 0:
-            return 0.0, []
+    recent = list(stats.get("recent_clears") or [])
+    highest = stats.get("highest_cleared") or 0
+    used: set = set()
+    steps: list[PlanStep] = []
+    for _ in range(max(0, runs_left)):
         start = F.starting_level(recent, highest)
-        cands = [p for p in pool(start) if id(p.dungeon) not in used][:PLAN_CANDIDATES]
-        best: tuple[float, list[PlanStep]] = (0.0, [])
-        for p in cands:
-            r, h = recent, highest
-            if p.run.highest_cleared:
-                r, h = next_clears(recent, p.run.highest_cleared), max(highest, p.run.highest_cleared)
-            rest_v, rest = best_from(r, h, used | {id(p.dungeon)}, left - 1)
-            total = p.value + rest_v
-            # Ties keep the earlier (higher ranked) entrance first.
-            if total > best[0] + 1e-9 or not best[1]:
-                best = (total, [PlanStep(p, start, F.starting_level(r, h))] + rest)
-        return best
-
-    return best_from(recent0, highest0, frozenset(), max(0, runs_left))[1]
+        picks = evaluate(stats, [d for d in dungeons if id(d) not in used], model, start, None, now,
+                         max_here, max_station, by=by)
+        if only is not None:
+            pool = [p for p in picks if p.usable and p.dungeon.get("_id") in only]
+        else:
+            pool = [p for p in picks if p.usable and not p.too_far and (p.access != "travel" or not avoid_travel)]
+        if not pool:
+            break
+        best = pool[0]
+        used.add(id(best.dungeon))
+        if best.run.highest_cleared:
+            recent = next_clears(recent, best.run.highest_cleared)
+            highest = max(highest, best.run.highest_cleared)
+        steps.append(PlanStep(best, start, F.starting_level(recent, highest)))
+    return steps
