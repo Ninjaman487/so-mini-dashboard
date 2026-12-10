@@ -324,3 +324,15 @@ def test_reward_boost_is_read_in_any_shape_and_kept_with_old_stats():
     old = {"stats": {"damage": 1}, "now": 1}
     keep_stats(got, old)
     assert got["stats"]["reward_boost"] == 84 and "reward_boost" not in old["stats"]
+
+
+def test_plan_cards_match_the_table_and_are_most_relics_first():
+    import json
+    from pathlib import Path
+    from relic_planner.view import build
+    data = json.loads((Path(__file__).parent / "example_snapshot.json").read_text())
+    v = build(data, with_upgrades=False)
+    by_name = {r["system"]: r["relics"] for r in v["entrances"]}
+    rel = [c["relics"] for c in v["plan"]]
+    assert rel == sorted(rel, reverse=True)
+    assert all(by_name[c["system"]] == c["relics"] and c["start_level"] == v["start_level"] for c in v["plan"])

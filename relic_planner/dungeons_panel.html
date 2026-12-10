@@ -143,7 +143,7 @@ function render() {
     </div>`).join("")
     : `<div class="empty">${V.runs_done >= V.runs_max ? "No runs left today." : "No entrances in reach."}</div>`;
 
-  $("dgentsub").textContent = V.entrances.length ? `${V.entrances.length} · all at start level ${V.start_level}; later runs in the plan start lower, so their cards show more` : "";
+  $("dgentsub").textContent = V.entrances.length ? `${V.entrances.length} · all at start level ${V.start_level}` : "";
   const entsBox = $("dgents").querySelector(".dg-scroll"), entsTop = entsBox ? entsBox.scrollTop : 0;
   const entsHtml = V.entrances.length ? `<div class="dg-scroll"><table class="dg-tight"><tr><th title="Tick to choose your own plan">Plan</th><th>System</th><th class="n">Coordinates</th><th>Access</th><th class="n" title="Distance from you">You</th><th class="n" title="Distance from nearest station">Station</th><th class="n">Closes</th><th class="dg-x">Rooms</th>
       <th class="n dg-x">Reward</th><th class="n dg-x" title="Difficulty">Diff.</th><th class="dg-x">Weakness</th><th class="n">Levels</th><th class="dg-x">Ends on</th>

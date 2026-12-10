@@ -5,7 +5,7 @@ import math
 import time
 
 from . import formulas as F
-from .planner import POWERUP_NAMES, evaluate, next_clears, priority, sequential_plan
+from .planner import POWERUP_NAMES, PlanStep, evaluate, next_clears, priority, sequential_plan
 from . import powers as PW
 from .relic_model import check_logs
 
@@ -61,6 +61,12 @@ def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
                           now=data.get("now") or time.time(), max_here=max_here, max_station=max_station,
                           only=only, by=by)
     in_plan = {id(st.pick.dungeon): i for i, st in enumerate(seq)}
+    # The cards show the planned entrances with the same numbers as the table (today's start level),
+    # most Relics first. The start level after the plan still follows each run in turn.
+    start_after = seq[-1].next_start if seq else start
+    at_start = {id(p.dungeon): p for p in picks}
+    seq = sorted((PlanStep(at_start.get(id(st.pick.dungeon), st.pick), start, st.next_start) for st in seq),
+                 key=lambda st: (-round(st.pick.value, 6), -round(st.pick.relics, 6)))
     recent = stats.get("recent_clears") or []
     highest = stats.get("highest_cleared") or 0
     rows = []
@@ -96,7 +102,7 @@ def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
                   **_pu(st.pick, owned),
                   "dist_here": st.pick.dist_here, "dist_station": st.pick.dist_station,
                   "station": st.pick.dungeon.get("station_name"), "coords": _coords(st.pick.dungeon)} for st in seq],
-        "start_after_plan": seq[-1].next_start if seq else start,
+        "start_after_plan": start_after,
         "plan_powers": {k: sum(PW.for_run(st.pick.run, st.pick.dungeon, boost)[k] for st in seq) for k in PW.ORDER},
         "max_here": max_here, "max_station": max_station, "manual": bool(only),
     })
