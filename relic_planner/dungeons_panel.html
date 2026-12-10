@@ -106,15 +106,6 @@ async function load(refresh) {
 }
 $("dgrefresh").onclick = () => load(true);
 
-function pvpCell(P) {
-  // Your squadron's PvP Battlefield tiles as Battling / Gathering / Crafting / Exploring %, each with the
-  // Dungeon tile (Global Dungeon Boost) added. Shown grayed: Squad Dungeons use them, solo runs don't.
-  const tip = "Battling / Gathering / Crafting / Exploring, each including Dungeon tiles. "
-    + "Counts in Squad Dungeons only: solo runs ignore PvP tiles, so the plan doesn't use them.";
-  if (!P) return `<span class="mut" title="${tip}">–</span>`;
-  const v = ["battling", "gathering", "crafting", "exploring"].map(k => P.stats[k] ? "+" + num(P.stats[k]) + "%" : "0").join(" / ");
-  return `<span class="mut" title="${tip}${P.source ? " From the " + P.source + "." : ""}">${v}</span>`;
-}
 function render() {
   stamp();
   if (!V.ok) {
@@ -128,7 +119,6 @@ function render() {
     ["Dungeon Reward Boost", V.reward_boost != null ? "+" + num(V.reward_boost) + "%"
       + (V.boost_note ? ` <span class="mut" title="${esc(V.boost_note)}">(from last run)</span>` : "")
       : `<span class="mut" title="Not in your game API data, so Relics and Dungeon Powers are worked out at +0%.">not read</span>`],
-    ["PvP Battlefield <span class=\"mut\">(Squad only)</span>", pvpCell(V.pvp)],
     ["Today's plan", short(V.plan_relics) + " relics"],
     ["Plan powers", V.plan_powers ? ["obsidian", "ivory", "iron", "onyx"].map(k => short(V.plan_powers[k])).join(" / ") : "–"]]
     .filter(Boolean).map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
