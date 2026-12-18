@@ -36,9 +36,8 @@ and replace the old one. Your saved history is kept.
 - **Map**: the galaxy with toggles for every discovered system (Full galaxy, colored by star type when zoomed in), the Starter systems, your squadron's Space Stations and their range, every other
   squadron's Space Stations, this week's Squad Dungeon entrances and your ship, with how far each entrance is from your
   nearest station.
-- **Stats and Upgrades**: your five Squad Dungeon stats (Damage, HP, Gather, Craft, Explore) worked out with the
-  formulas in [docs/SQUAD_DUNGEON_FORMULAS.md](docs/SQUAD_DUNGEON_FORMULAS.md), and an upgrade planner: what the next Technology points, Craftron 3000 levels or tier, Forge
-  level or a better part adds to Relics per run and Squad Craft, with what it costs.
+- **Dungeon Stats**: your five Squad Dungeon stats (Damage, HP, Gather, Craft, Explore) worked out with the
+  formulas in [docs/SQUAD_DUNGEON_FORMULAS.md](docs/SQUAD_DUNGEON_FORMULAS.md).
 
 Under the tabs, a strip shows when each number on the open tab was read.
 

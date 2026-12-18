@@ -1,4 +1,4 @@
-"""Stats and Upgrades tab: Squad Dungeon stats and upgrade costs."""
+"""Dungeon Stats tab: Squad Dungeon stats."""
 import math
 
 from squadstats import squadstats as Q
@@ -53,30 +53,6 @@ def test_missing_inputs_leave_a_stat_blank():
     assert Q.stats(u)["solo"]["hp"] is None
     u = user(battlefield=None)
     assert Q.stats(u)["squad"]["damage"] is None and Q.stats(u)["solo"]["damage"] is not None
-
-
-def test_costs():
-    assert Q.skill_cost(34, 35) == 2 * 35
-    assert Q.skill_cost(0, 100) == 100 * 101
-    assert Q.module_level_cost(0, 600) == 600 * 601 // 2
-    assert Q.module_level_cost(1200, 1210) == (1210 * 1211 - 1200 * 1201) // 2 * 4
-    assert Q.tier_cost(10, 11) == 11
-    assert Q.tier_cost(99, 101) == 100 * 2 + 101 * 2
-    assert Q.tier_cost(149, 150) == 150 * 4
-    c = Q.forge_cost(90)
-    assert c["water"] == math.floor(1e6 * 91 * 91 ** 0.6) and c["silicon"] == math.floor(1e4 * 91 * 91 ** 0.6)
-    assert Q.forge_cost(260)["water"] == math.floor(2e6 * 261 * 261 ** 0.7)
-
-
-def test_planner_without_a_dungeons_read_still_ranks_craft():
-    p = Q.plan(user(), None)
-    assert p["ok"] and not p["relics_known"]
-    rows = {r["key"]: r for r in p["options"]}
-    assert rows["tech:dungeon_craft_boost"]["craft"] > 0
-    assert rows["tech:dungeon_reward_boost"]["maxed"]
-    assert rows["forge"]["craft"] > 0 and rows["forge"]["afford"] in (None, False)
-    assert rows["tech:dungeon_battle_boost"]["afford"] is False      # 330 Quantum Cores, 50 held
-    assert rows["gear:weapon"]["change"]["damage"] > 0
 
 
 def test_view_has_every_stat():

@@ -4,48 +4,24 @@
 .sqs-terms b { color:var(--ink); font-weight:600; }
 .sqs-bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .sqs-bar h2 { margin:0 6px 0 0; }
-.sqs tr.sqs-off td { color:var(--muted); }
-.sqs .seg { margin-bottom:0; }
-.sqs-cost { white-space:normal; font-size:12.5px; }
-.sqs-cost .short { color:var(--warn); }
-.sqs-sub { color:var(--muted); font-size:11.5px; }
 .sqs details summary { cursor:pointer; color:var(--ink2); font-size:12.5px; margin-top:6px; }
 </style>
 
 <template id="sqs-view"><div class="sqs">
   <div class="card">
     <div class="sqs-bar"><h2>Squad Dungeon Stats</h2><span class="count mut" id="sqssub"></span></div>
-    <p class="sub">Worked out from your account with the Squad Dungeon formulas.</p>
     <div id="sqsstats"></div>
     <details><summary>How each stat is worked out</summary><div id="sqsterms" style="margin-top:6px"></div></details>
-  </div>
-  <div class="card">
-    <div class="sqs-bar"><h2>Upgrade Planner</h2>
-      <div class="seg" id="sqsgoal"><button data-goal="relics" aria-pressed="true">Relics per run</button><button data-goal="craft" aria-pressed="false">Squad Craft</button></div>
-      <label class="inline"><input type="checkbox" id="sqsafford"> Only what I can afford</label>
-      <span class="spacer" style="flex:1"></span><span class="mut" id="sqsplansub" style="font-size:12px"></span></div>
-    <p class="sub" style="margin-top:8px">One step of each upgrade, tried on a copy of your account. Relics per run use the Dungeons tab's simulation on your open entrances and recent runs.</p>
-    <div id="sqsplan"></div>
   </div>
 </div></template>
 
 <script>
 (() => {
-const {$, esc, nf, short, api, hooks} = SD;
-SD.addTab("squadstats", "Stats and Upgrades", "").append(document.getElementById("sqs-view").content.cloneNode(true));
+const {$, esc, nf, api, hooks} = SD;
+SD.addTab("squadstats", "Dungeon Stats", "").append(document.getElementById("sqs-view").content.cloneNode(true));
 let V = null, loadedAt = 0, busy = false;
-let goal = localStorage.getItem("sqs-goal") === "craft" ? "craft" : "relics";
 const fmt = v => v == null ? "–" : nf.format(Math.round(v));
-const pct = v => v == null ? "–" : (v > 0 ? "+" : "") + (Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(1)) + "%";
 const mult = x => "×" + (Math.abs(x) >= 100 ? nf.format(Math.round(x)) : x.toFixed(4).replace(/0+$/, "").replace(/\.$/, ""));
-
-function paintGoal() {
-  document.querySelectorAll("#sqsgoal button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.goal === goal)));
-}
-document.querySelectorAll("#sqsgoal button").forEach(b => b.onclick = () => { goal = b.dataset.goal; localStorage.setItem("sqs-goal", goal); paintGoal(); renderPlan(); });
-$("sqsafford").checked = localStorage.getItem("sqs-afford") === "1";
-$("sqsafford").onchange = () => { localStorage.setItem("sqs-afford", $("sqsafford").checked ? "1" : ""); renderPlan(); };
-paintGoal();
 
 function renderStats() {
   if (!V || !V.ok) { $("sqsstats").innerHTML = `<div class="empty">${esc((V && V.why) || "Loading…")}</div>`; $("sqsterms").innerHTML = ""; $("sqssub").textContent = ""; return; }
@@ -59,37 +35,11 @@ function renderStats() {
     : '<span class="mut">Not in the game API data yet.</span>'}</td></tr>`).join("")}</table>
     <p class="note">Each line is multiplied out and rounded down once at the end. Solo Dungeons leave out the PvP tiles and the Forge.</p>`;
 }
-function costCell(r) {
-  if (r.maxed) return '<span class="mut">at max</span>';
-  if (!r.cost.length) return '<span class="mut">craft or buy a better part</span>';
-  return r.cost.map(c => `<span class="${c.have != null && c.have < c.amount ? "short" : ""}" title="${c.have != null ? `You${c.squadron ? "r squadron" : ""} hold ${nf.format(c.have)}` : ""}">${short(c.amount)} ${esc(c.name)}</span>`).join(", ")
-    + (r.cost.some(c => c.squadron) ? ' <span class="sqs-sub">(squadron, needs the Buildings permission)</span>' : "");
-}
-function renderPlan() {
-  const P = V && V.ok ? V.plan : null;
-  if (!P || !P.ok) { $("sqsplan").innerHTML = `<div class="empty">${esc((P && P.why) || (V && V.why) || "Loading…")}</div>`; $("sqsplansub").textContent = ""; return; }
-  $("sqsplansub").textContent = (P.relics_known ? `${short(P.relics_per_run)} Relics per run now (start level ${P.start_level}, ${P.layouts} layouts)` : "")
-    + (P.craft_now != null ? `${P.relics_known ? " · " : ""}Squad Craft ${nf.format(P.craft_now)}` : "");
-  const val = r => goal === "relics" ? r.relics : r.craft;
-  let rows = P.options.slice();
-  if ($("sqsafford").checked) rows = rows.filter(r => r.afford !== false && !r.maxed);
-  rows.sort((a, b) => (val(b) ?? -1) - (val(a) ?? -1) || a.group.localeCompare(b.group));
-  const per = r => { const v = goal === "relics" ? r.relics_per_1k_qc : r.craft_per_1k_qc; return v ? `<div class="sqs-sub">${short(v)} per 1,000 Quantum Cores</div>` : ""; };
-  const changes = r => Object.entries(r.change || {}).map(([k, v]) => `${esc(SD.pretty(k === "hp" ? "HP" : k))} ${pct(v)}`).join(", ") || '<span class="mut">none</span>';
-  $("sqsplan").innerHTML = (goal === "relics" && !P.relics_known ? `<p class="note warnt">${esc(P.why_no_relics || "")}</p>` : "")
-    + `<table><tr><th>Upgrade</th><th>Step</th><th>Cost</th><th class="n">Relics per run</th><th class="n">Squad Craft</th><th>Solo stats</th></tr>
-    ${rows.map(r => `<tr class="${!(val(r) > 0) ? "sqs-off" : ""}"><td>${esc(r.label)} <span class="sqs-sub">${esc(r.group)}</span></td>
-      <td>${esc(r.step)}</td><td class="sqs-cost">${costCell(r)}${r.afford === false ? ' <span class="flag warn">short</span>' : ""}</td>
-      <td class="n">${r.relics == null ? '<span class="mut">–</span>' : (r.relics > 0 ? "+" : "") + short(r.relics)}${goal === "relics" ? per(r) : ""}</td>
-      <td class="n">${r.craft == null ? '<span class="mut">–</span>' : (r.craft > 0 ? "+" : "") + nf.format(r.craft) + (r.craft_pct ? ` <span class="sqs-sub">${pct(r.craft_pct)}</span>` : "")}${goal === "craft" ? per(r) : ""}</td>
-      <td class="sqs-terms">${changes(r)}</td></tr>`).join("") || `<tr><td colspan="6" class="mut">Nothing you can afford right now.</td></tr>`}</table>
-    <p class="note">Technology +5 points, Craftron 3000 +10 levels or +1 tier, Forge +1 level, gear +10% on one part. Relics per run is the average over ${P.layouts || "your"} dungeon layouts at your start level.</p>`;
-}
 async function load() {
   if (busy) return; busy = true;
   try { V = await api("/api/squadstats"); loadedAt = Date.now();
     renderStats();
-    renderPlan(); }
+  }
   catch (e) { $("sqsstats").innerHTML = `<div class="empty">Could not reach the dashboard server (${esc(e.message)}).</div>`; }
   finally { busy = false; }
 }
