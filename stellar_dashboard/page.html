@@ -31,6 +31,10 @@ h1 { font-size:20px; margin:0 4px 0 0; font-weight:650; }
 .btn { border:1px solid var(--axis); background:var(--surface); color:var(--ink); font-weight:600; border-radius:8px; padding:6px 10px; font:inherit; cursor:pointer; text-decoration:none; }
 .btn:hover { background:var(--wash); }
 .btn[aria-pressed=true] { background:var(--wash); }
+.fresh { display:flex; align-items:center; gap:6px; flex-wrap:nowrap; overflow:hidden; min-height:22px; margin:-6px 0 10px; font-size:12px; color:var(--muted); }
+.fresh .chip { font-size:11.5px; padding:1px 8px; }
+.fresh .chip.old { color:var(--warn); border-color:var(--warn); }
+.fresh .fnote { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
 .seg { display:inline-flex; border:1px solid var(--ring); border-radius:8px; overflow:hidden; background:var(--surface); margin-bottom:12px; }
 .seg button { border:0; background:none; color:var(--ink2); padding:7px 14px; font:inherit; cursor:pointer; }
 .seg button[aria-pressed=true] { background:var(--wash); color:var(--ink); font-weight:600; }
@@ -136,6 +140,7 @@ body.compact header { gap:8px; margin-bottom:8px; }
       <button data-tab="market" aria-pressed="false">Market</button>
       <button data-tab="progress" aria-pressed="false" id="progtab" hidden>Progress</button><!-- off for now: needs the in-game Minigames Leaderboard page; see GameReader.PROGRESS_TAB -->
     </div>
+    <div class="fresh" id="fresh" aria-label="When this tab's numbers were read"></div>
 
     <section data-view="overview" hidden>
       <div class="card" id="needcard">
@@ -607,6 +612,28 @@ function renderBoards() {
   $("boardsub").textContent = "This week's top five and your entry." + (at ? ` Read ${ago(at)}.` : "");
 }
 
+// ---------- data freshness: when each number on the open tab was read
+function freshItems(t) {
+  const g = S.game || {}, A = S.api || {};
+  if (t === "resources" || t === "overview" || t === "lab") return [{label: "Account", at: g.updated_at, max_age: 3600}];
+  if (t === "market") {
+    const ats = Object.values((S.market || {}).rows || {}).map(r => r.at).filter(isNum);
+    return ats.length ? [{label: "Market prices", at: Math.min(...ats), note: ats.length > 1 ? "oldest price shown" : ""}] : [{label: "Market prices"}];
+  }
+  return ((S.fresh || {})[t] || []).map(i => i.route ? {...i, at: (A.updated || {})[i.route]} : i);
+}
+function renderFresh() {
+  const el = $("fresh");
+  if (!S) { el.innerHTML = ""; return; }
+  const items = freshItems(tab), notes = [];
+  el.innerHTML = items.length ? `<span>Read:</span>` + items.map(i => {
+    const at = toMs(i.at), age = at ? (Date.now() - at) / 1000 : null, old = age != null && i.max_age && age > i.max_age;
+    if (i.note) notes.push(i.note);
+    return `<span class="chip${old ? " old" : ""}" title="${at ? esc(new Date(at).toLocaleString()) : "Not read yet"}">${esc(i.label)} · ${at ? esc(dur(age)) + " ago" : "not yet"}</span>`;
+  }).join("") + (notes.length ? `<span class="fnote" title="${esc(notes.join(" "))}">${esc(notes.join(" "))}</span>` : "") : "";
+}
+hooks.show.push(() => renderFresh());
+
 function renderConn() {
   const g = S.game, c = $("conn");
   const viaApi = g.ok && g.source === "api", L = S.live;
@@ -630,6 +657,7 @@ async function tick() {
   if (!S.progress_tab && tab === "progress") showTab(FIRST_TAB);
   renderConn(); renderSources(); renderNeeds(); renderResources(); renderLab(); renderMarket(); renderSkills(); renderAccount();
   if (tab === "progress") renderProgress();
+  renderFresh();
   for (const f of hooks.tick) f(S);
 }
 

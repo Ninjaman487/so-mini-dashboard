@@ -199,13 +199,139 @@ def test_next_clears_keeps_the_last_six():
     assert next_clears(None, 5) == [5]
 
 
-def test_reward_boost_adds_to_the_reward_bonus_and_old_logs_still_match():
-    from relic_planner.relic_model import check_logs, relics_for_level
-    assert relics_for_level(74, 43, 6) == int(2.2 * 74 * 1.49)
+def test_reward_boost_multiplies_and_each_log_is_checked_at_its_own_boost():
+    from relic_planner.relic_model import check_logs, relics_for_level, row_boost
+    # 2026-12-06 log: Reward Bonus +30%, Dungeon Reward Boost 45% (it is 46% now)
+    assert [relics_for_level(L, 30, 45) for L in (65, 66, 67, 68)] == [269, 273, 277, 281]
     lvl = lambda n, got: {"level": n, "steps": [{"type": "boss", "status": "cleared"}],
                           "rewards": {"dungeon_relics": got}}
     old = {"reward_modifier": 40, "steps": [lvl(62, relics_for_level(62, 40))]}
-    new = {"reward_modifier": 40, "steps": [lvl(63, relics_for_level(63, 40, 6))]}
-    m = check_logs([old, new], 6)
-    assert (m.checked, m.matched, m.boost_checked) == (2, 2, 1)
-    assert "not seen in a log yet" in check_logs([old], 6).describe()
+    mid = {"reward_modifier": 30, "steps": [lvl(L, g) for L, g in ((65, 269), (66, 273), (67, 277), (68, 281))]}
+    new = {"reward_modifier": 40, "steps": [lvl(63, relics_for_level(63, 40, 46))]}
+    assert row_boost(old, 46) == 0 and row_boost(mid, 46) == 45 and row_boost(new, 46) == 46
+    m = check_logs([old, mid, new], 46)
+    assert (m.checked, m.matched, m.boost_checked) == (6, 6, 1)
+    assert "not seen" not in m.describe()
+    assert "not seen in a log yet" in check_logs([old], 46).describe()
+
+
+def test_reward_boost_multiplies_dungeon_powers():
+    from relic_planner import powers as PW
+    assert [PW.per_room(L, 45) for L in (65, 66)] == [20, 21]       # 2026-12-06 log, explore rooms
+    assert PW.per_room(65) == 14
+    rows = [{"reward_modifier": 30, "steps": [
+        {"level": 65, "steps": [{"type": "explore", "status": "cleared"}, {"type": "gather", "status": "cleared"},
+                                {"type": "boss", "status": "cleared"}],
+         "rewards": {"dungeon_relics": 269, "obsidian_power": 20, "ivory_power": 20, "iron_power": 0, "onyx_power": 20}}]}]
+    assert PW.check_logs(rows, 46) == (1, 1)
+
+
+def test_pvp_buffs_from_api_add_the_dungeon_tile():
+    from relic_planner import pvp_buffs as P
+    user = {"battlefield": [{"rewards": {"bonus": "gathering", "amount": 10}},
+                            {"rewards": {"bonus": "battling", "amount": 15}},
+                            {"rewards": {"bonus": "dungeon", "amount": 5}}]}
+    s = P.from_user(user, 100)
+    assert s["stats"] == {"battling": 20, "gathering": 15, "crafting": 5, "exploring": 5}
+    assert s["tiles"] == 3 and s["squad"] and not s["solo"] and s["source"] == "game API"
+    assert P.from_user({}) is None and P.from_user({"battlefield": []})["tiles"] == 0
+
+
+def test_read_api_adds_pvp_buffs_without_changing_the_plan():
+    from relic_planner.reader import read_api
+    class _API:
+        def get(self, ep):
+            return (1000, {"dungeons": []}) if ep == "/public/solodungeons" else (None, None)
+
+        def user(self):
+            return 1000, {"battlefield": [{"rewards": {"bonus": "battling", "amount": 15}}]}
+    data = read_api(_API())
+    assert data["pvp"]["stats"]["battling"] == 15
+
+
+def test_ranking_and_plan_can_put_a_dungeon_power_first():
+    from relic_planner import powers as PW
+    from relic_planner.planner import sequential_plan
+    from relic_planner.view import build
+    gather = dungeon(["gather"] * 3, weak="thermal", id="g")
+    explore = dungeon(["explore"] * 3, weak="thermal", id="e")
+    ds = [gather, explore]
+    for kind, first, d in (("ivory", "g", gather), ("onyx", "e", explore)):
+        picks = evaluate(STATS, ds, RelicModel(), 10, by=kind)
+        assert picks[0].dungeon["_id"] == first
+        assert picks[0].value == PW.for_run(picks[0].run, d)[kind] > 0 and picks[1].value == 0
+        assert picks[0].relics == RelicModel().predict(picks[0].run, 0)   # relics stay relics
+        stats = dict(STATS, recent_clears=[10, 10, 10], highest_cleared=10)
+        assert sequential_plan(stats, ds, RelicModel(), 1, by=kind)[0].pick.dungeon["_id"] == first
+    # all four together, and an unknown choice falls back to relics
+    top = evaluate(STATS, ds, RelicModel(), 10, by="powers")[0]
+    assert top.by == "powers" and top.value == sum(PW.for_run(top.run, top.dungeon).values())
+    assert [p.dungeon["_id"] for p in evaluate(STATS, ds, RelicModel(), 10, by="nope")] == \
+           [p.dungeon["_id"] for p in evaluate(STATS, ds, RelicModel(), 10)]
+    import json
+    from pathlib import Path
+    snap = json.loads((Path(__file__).resolve().parent / "example_snapshot.json").read_text())
+    v = build(snap, by="ivory")
+    assert v["by"] == "ivory" and v["plan_value"] == sum(p["powers"]["ivory"] for p in v["plan"])
+    usable = [r for r in v["entrances"] if r["usable"] and not r["too_far"]]
+    assert [r["value"] for r in usable] == sorted((r["value"] for r in usable), reverse=True)
+    assert build(snap)["by"] == "relics"
+
+
+def _example_run():
+    """An example run: start 40, cleared through 55, failed the boss on 56, Reward +30%,
+    Dungeon Reward Boost +60%. Rooms each level: craft, explore, gather, gather, prefight, boss."""
+    import math
+    rooms = ["craft", "explore", "gather", "gather", "prefight", "boss"]
+    steps = []
+    for L in range(40, 57):
+        ok = L < 56
+        st = [{"type": t, "status": "cleared" if (ok or t != "boss") else "failed"} for t in rooms]
+        p = math.floor(0.22 * L * 1.6)
+        steps.append({"level": L, "steps": st, "rewards": {
+            "dungeon_relics": math.floor(2.2 * L * 1.3 * 1.6) if ok else 0,
+            "obsidian_power": p if ok else 0, "ivory_power": 2 * p, "iron_power": p, "onyx_power": p}})
+    return {"reward_modifier": 30, "steps": steps}
+
+
+def test_boost_is_taken_from_the_newest_log_when_the_read_misses_it():
+    from relic_planner.relic_model import check_logs, log_boost
+    from relic_planner import powers as PW
+    row = _example_run()
+    assert log_boost(row) == 60
+    assert sum(x["rewards"]["dungeon_relics"] for x in row["steps"]) == 3470
+    assert sum(x["rewards"]["obsidian_power"] for x in row["steps"]) == 260
+    for read in (None, 0, 45):
+        m = check_logs([row], read)
+        assert m.reward_boost == 60 and m.matched == m.checked == 17
+        assert "+60%" in m.describe()
+    assert check_logs([row], 60).boost_note() is None
+    assert check_logs([], None).reward_boost == 0
+    assert PW.check_logs([row], 84) == (17, 17)
+
+
+def test_reward_boost_is_read_in_any_shape_and_kept_with_old_stats():
+    from relic_planner.solo_stats import skill_value
+    from relic_planner.reader import solo_from_user
+    from relic_planner.dashboard import keep_stats
+    assert skill_value(84) == 84 and skill_value("84") == 84.0
+    assert skill_value({"level": 84}) == 84 and skill_value({"value": 6}) == 6
+    assert skill_value(True) is None and skill_value(None) is None and skill_value("x") is None
+    # No usable stats in this answer, but the skill is there: the boost still comes through.
+    got = solo_from_user({"skills": {"dungeon_reward_boost": {"level": 84}}})
+    assert got["reward_boost"] == 84
+    old = {"stats": {"damage": 1}, "now": 1}
+    keep_stats(got, old)
+    assert got["stats"]["reward_boost"] == 84 and "reward_boost" not in old["stats"]
+
+
+def test_plan_cards_match_the_table_and_are_most_relics_first():
+    import json
+    from pathlib import Path
+    from relic_planner.view import build
+    data = json.loads((Path(__file__).parent / "example_snapshot.json").read_text())
+    v = build(data, with_upgrades=False)
+    by_name = {r["system"]: r["relics"] for r in v["entrances"]}
+    rel = [c["relics"] for c in v["plan"]]
+    assert rel == sorted(rel, reverse=True)
+    assert all(by_name[c["system"]] == c["relics"] and c["start_level"] == v["start_level"] for c in v["plan"])

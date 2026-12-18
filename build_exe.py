@@ -33,6 +33,9 @@ subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "
                 "--hidden-import", "crafts.crafts",
                 "--add-data", f"galaxymap/map_panel.html{sep}galaxymap",
                 "--hidden-import", "galaxymap.galaxymap",
+                "--hidden-import", "galaxymap.galaxy",
+                "--add-data", f"squadstats/squadstats_panel.html{sep}squadstats",
+                "--hidden-import", "squadstats.squadstats",
                 "--hidden-import", "relic_planner.shared",
                 "launcher.py"], cwd=ROOT, check=True)
 print(f"Built dist/SO-Mini-Dashboard.exe (version {version})")

@@ -6,6 +6,7 @@ import threading
 import time
 from pathlib import Path
 
+from stellar_dashboard import tasks
 from stellar_dashboard.addons import Addon
 
 HERE = Path(__file__).resolve()
@@ -32,10 +33,27 @@ def keep_stats(data: dict, old: dict | None):
     elif old and old.get("stats"):
         data.update(stats=old["stats"], stats_computed=old.get("stats_computed", False),
                     stats_at=old.get("stats_at") or old.get("now"))
+    # The Dungeon Reward Boost comes with every /user read, so it is never left behind with old stats.
+    boost = data.get("reward_boost")
+    if boost is None and old:
+        boost = old.get("reward_boost")
+    if boost is not None:
+        data["reward_boost"] = boost
+        if isinstance(data.get("stats"), dict):
+            data["stats"] = {**data["stats"], "reward_boost": boost}
 
 
 class DungeonsAddon(Addon):
     name = "dungeons"
+    tab = "dungeons"
+
+    def fresh(self):
+        d = self.data or {}
+        items = [{"label": "Account", "route": "/public/user", "max_age": 3 * 3600},
+                 {"label": "Solo Dungeons", "route": "/public/solodungeons", "max_age": 3 * 3600}]
+        if d.get("stats_at") and d.get("stats_at") != d.get("user_at"):
+            items.append({"label": "Solo stats", "at": d.get("stats_at"), "max_age": 6 * 3600})
+        return items
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -47,6 +65,7 @@ class DungeonsAddon(Addon):
         self.tried = 0.0
         self.saved = None
         self.reader = None
+        self.ledger = None
 
     def add_arguments(self, ap):
         ap.add_argument("--no-shared-data", action="store_true",
@@ -56,6 +75,8 @@ class DungeonsAddon(Addon):
         self.args = ctx.args
         self.reader = ctx.reader
         self.saved = Path(ctx.data_home) / "dungeons" / "last_read.json"
+        from .tracker import Ledger
+        self.ledger = Ledger(Path(ctx.data_home) / "dungeons" / "relic_ledger.json")
         from .shared import SharedFeed
         self.feed = SharedFeed("dungeons.json", "dungeons", Path(ctx.data_home) / "dungeons",
                                enabled=not getattr(ctx.args, "no_shared_data", False))
@@ -86,6 +107,9 @@ class DungeonsAddon(Addon):
             keep_stats(data, self.data)
             with self.lock:
                 self.data, self.error, self.at = data, None, float(data.get("now") or time.time())
+                if self.ledger:
+                    self.ledger.note(data.get("user_at"), data.get("solo_counters"), data.get("dungeons"),
+                                     data.get("api_at"))
             try:
                 self.saved.parent.mkdir(parents=True, exist_ok=True)
                 self.saved.write_text(json.dumps(data, default=str), encoding="utf-8")
@@ -105,7 +129,7 @@ class DungeonsAddon(Addon):
         newer = bool(api and max(api.get("/public/solodungeons")[0] or 0, api.user()[0] or 0) > max(self.at, self.tried))
         if not self.busy and (force or newer or (now - self.at > CACHE_SECONDS and now - self.tried > RETRY_SECONDS)):
             self.busy, self.tried = True, now
-            threading.Thread(target=self._update, daemon=True, name="dungeons-read").start()
+            tasks.later(self._update, name="dungeons-read")
 
     def handle_get(self, path, query):
         if path != "/api/dungeons":
@@ -121,15 +145,27 @@ class DungeonsAddon(Addon):
         with self.lock:
             self._kick(query.get("refresh") == "1")
             data, error, busy = self.data, self.error, self.busy
+            runs_today = self.ledger.runs_today() if self.ledger else None
+            recent = self.ledger.recent_clears() if self.ledger else []
         if data is None:
             return _json({"ok": False, "updating": busy,
                           "why": "Reading the game API…" if busy else (error or "No data yet.")})
+        if data.get("daily_runs") is None and runs_today is not None:
+            data = {**data, "daily_runs": runs_today}     # counted from the run counter's readings
+        stats = data.get("stats")
+        if recent and isinstance(stats, dict) and not stats.get("recent_clears"):
+            # The API has no recent clears, which set the start level: use the ones worked out from relics.
+            data = {**data, "stats": {**stats, "recent_clears": recent}}
         try:
             v = build(data, max_here=limit("max_here"), max_station=limit("max_station"),
-                      chosen=[c for c in (query.get("pick") or "").split(",") if c])
+                      chosen=[c for c in (query.get("pick") or "").split(",") if c], by=query.get("by"))
         except Exception as exc:  # noqa: BLE001 - shown on the page
             return _json({"ok": False, "updating": busy, "why": f"Could not plan: {exc}"})
         v["updating"] = busy
+        if self.ledger:
+            with self.lock:
+                self.ledger.predict(v.get("entrances") or [], data.get("now"))
+                v["tracker"] = self.ledger.summary()
         if error and not busy:
             v["errors"] = [f"Last update failed, showing the saved read: {error}"] + list(v.get("errors") or [])
         return _json(v)

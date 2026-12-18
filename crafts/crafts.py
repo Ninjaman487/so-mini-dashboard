@@ -153,6 +153,10 @@ def top_crafting(api) -> dict:
 
 class CraftsAddon(Addon):
     name = "crafts"
+    tab = "crafts"
+
+    def fresh(self):
+        return [{"label": "Account", "route": "/public/user", "max_age": 3 * 3600}]
 
     def __init__(self):
         self.reader = None

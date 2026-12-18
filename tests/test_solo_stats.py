@@ -38,7 +38,7 @@ def test_solo_stats_follow_the_game_formulas():
     assert s["damage"] == int(1000 * 1.2 * 1.1 * 1.1)                      # Dragon 1.1, battle boost 1.1
     assert s["hp"] == int(500 * 1.1 * 2 * 1.1 * 1.1)
     assert s["explore"] == 250 * 2
-    assert s["craft"] == int(100 * (1 + 2200 / 1e3) * (1 + 1000 / 1e4) * 1.1)  # parts 2200; Craftron 100 * 5 * 2
+    assert s["craft"] == int(100 * (1 + 2200 / 1e3) * (1 + 208 / 1e3) * 1.1)  # parts 2200; Craftron 100 * 1.04 * 2
     # A run's gather leaves out the Gathering page bonuses; the page figure adds them:
     # Amplifier 10 + reputation 10 + companions 5 + battlefield 15 + subscription 10 + catalyst 10 + 5
     assert s["gather"] == int(500 * 2 * 3 * 1.2 * 1.5)
@@ -69,3 +69,14 @@ def test_api_stats_need_every_stat():
     later = dict(solo_from_user({k: v for k, v in USER.items() if k != "droids"}), now=30)
     keep_stats(later, full)                       # a read without stats keeps the last ones
     assert later["stats"] == full["stats"] and later["stats_at"] == 10
+
+
+def test_skills_sent_as_objects_give_the_same_stats():
+    import copy
+    obj = copy.deepcopy(USER)
+    obj["skills"] = {k: {"level": v} for k, v in USER["skills"].items()}
+    obj["skills"]["dungeon_battle_boost"] = {"level": 20}
+    plain = copy.deepcopy(USER)
+    plain["skills"]["dungeon_battle_boost"] = 20
+    assert solo_stats_from_user(obj) == solo_stats_from_user(plain)
+    assert solo_stats_from_user(plain)["damage"] > solo_stats_from_user(USER)["damage"]   # the tech counts

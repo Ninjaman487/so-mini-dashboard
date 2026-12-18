@@ -28,12 +28,19 @@ and replace the old one. Your saved history is kept.
 - **Market**: best buy and sell price, spread and trend for every resource, from the game API every hour.
 - **Progress** (off for now): net worth, income per hour and the minigame leaderboards. Its wave, kill and time
   details are not in the game API. It comes back by setting `GameReader.PROGRESS_TAB = True`.
-- **Dungeons**: the solo dungeon entrances that pay the most relics today and an upgrade what-if, from the game API.
+- **Dungeons**: the solo dungeon entrances that pay the most relics today, an upgrade what-if and a relic tracker
+  (relics per day and per run, next to what the plan predicted), from the game API.
+  Prioritize can rank and plan by Obsidian, Ivory, Iron, Onyx or All Dungeon Powers instead of relics.
 - **Squad Bonuses**: what every squadron gives its members, by source.
 - **Crafting**: what a craft is worth at your levels, what an anomaly would add to your items, and how new Sensors change Voyager rewards.
-- **Map**: the galaxy with toggles for the Starter systems, your squadron's Space Stations and their range, every other
+- **Map**: the galaxy with toggles for every discovered system (Full galaxy, colored by star type when zoomed in), the Starter systems, your squadron's Space Stations and their range, every other
   squadron's Space Stations, this week's Squad Dungeon entrances and your ship, with how far each entrance is from your
   nearest station.
+- **Stats and Upgrades**: your five Squad Dungeon stats (Damage, HP, Gather, Craft, Explore) worked out with the
+  formulas in [docs/SQUAD_DUNGEON_FORMULAS.md](docs/SQUAD_DUNGEON_FORMULAS.md), and an upgrade planner: what the next Technology points, Craftron 3000 levels or tier, Forge
+  level or a better part adds to Relics per run and Squad Craft, with what it costs.
+
+Under the tabs, a strip shows when each number on the open tab was read.
 
 ## Data sources
 
@@ -46,9 +53,13 @@ your squadron, every squadron's Space Stations and this week's Squad Dungeon ent
 The API does not give everything the game shows:
 
 - your resources, lab and skills update every 30 minutes, with each API read;
-- solo dungeon runs today and relics held are not in it, so the plan assumes all of today's runs are left;
-- the start level is worked out from your highest clear (the game uses your recent clears);
-- there are no solo dungeon logs, so no relic tracker or replays;
+- relics held are not in it, and solo dungeon runs today are counted from the lifetime runs total, so they are known
+  only once the dashboard has read the API on both sides of midnight UTC (until then the plan assumes all runs are left);
+- recent clears are not in it, so each run's levels are worked out from the relics it paid, and the start level
+  (10 below the median of your last six clears) is exact once six single runs have been seen; until then it uses
+  the runs seen so far, or your highest clear;
+- there are no solo dungeon logs, so the relic tracker works from the lifetime Relics earned and runs totals: a run
+  shows up at the next read (every 30 minutes), two runs between reads share one row, and there are no replays;
 - the minigame rankings give score and rank only, without wave, kill and time details;
 - the lab queue does not say which building each queue belongs to;
 
@@ -64,7 +75,7 @@ The **API** panel shows the calls used today and what each source last answered.
 ## Privacy
 
 The page is served only to your own computer (`127.0.0.1:8766`). The only other connections
-are to GitHub (the release check, `--no-update-check`, and the shared list, `--no-shared-data`)
+are to GitHub (the release check, `--no-update-check`, and the shared lists and galaxy map, `--no-shared-data`)
 and, with a key, the official game API. Nothing is uploaded. API answers are cached in the same folder. Saved history is in `%LOCALAPPDATA%\SOMiniDashboard`.
 
 ## Troubleshooting

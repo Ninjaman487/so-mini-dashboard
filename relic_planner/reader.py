@@ -36,6 +36,10 @@ def solo_from_user(user: dict) -> dict:
     solo = _first(dn, "solo", "soloDungeons") or {}
     pick = lambda *n: _first(dn, *n) if _first(dn, *n) is not None else _first(solo, *n)
     out = {}
+    from .solo_stats import reward_boost
+    boost = reward_boost(user)
+    if boost is not None:
+        out["reward_boost"] = boost
     stats = pick("soloPlayerStats", "playerStats", "stats")
     if isinstance(stats, dict) and stats:
         from .solo_stats import use_run_gather
@@ -127,4 +131,8 @@ def read_api(api, known: list | None = None, mats: list | None = None) -> dict:
             "current_system": {"name": loc[0], "x": loc[1], "y": loc[2]} if loc else None,
             "now": time.time(), "api_at": at, "user_at": u_at}
     data.update(solo_from_user(user))
+    from .tracker import counters
+    data["solo_counters"] = counters(user)
+    from .pvp_buffs import from_user as pvp_from_user
+    data["pvp"] = pvp_from_user(user, u_at)
     return data

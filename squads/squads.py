@@ -6,6 +6,8 @@ import threading
 import time
 from pathlib import Path
 
+from stellar_dashboard import tasks
+
 HERE = Path(__file__).resolve()
 PANEL = HERE.with_name("squads_panel.html")
 CACHE_SECONDS = 24 * 3600
@@ -336,6 +338,14 @@ def _json(obj, code=200):
 
 class SquadsAddon(Addon):
     name = "squads"
+    tab = "squads"
+
+    def fresh(self):
+        d = self.data or {}
+        items = [{"label": "Squadrons", "at": self.at or None, "max_age": 2 * 86400}]
+        if d.get("shared_at"):
+            items.append({"label": "Shared list", "at": d.get("shared_at")})
+        return items + [{"label": "Your squadron", "route": "/public/user"}]
 
     def __init__(self, carry_over: tuple | None = None, members=None):
         """``carry_over``: (last read, history) files from an older copy of this tab, brought in once.
@@ -437,7 +447,7 @@ class SquadsAddon(Addon):
         due = force or newer or (now - self.at > CACHE_SECONDS and now - self.tried > 120)
         if due and not self.busy:
             self.busy, self.tried = True, now
-            threading.Thread(target=self._update, daemon=True, name="squads-read").start()
+            tasks.later(self._update, name="squads-read")
 
     def handle_get(self, path, query):
         if path == "/api/squads/history":

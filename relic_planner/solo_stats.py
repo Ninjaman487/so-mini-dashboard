@@ -33,6 +33,30 @@ def _num(d, *path):
     return d if isinstance(d, (int, float)) and not isinstance(d, bool) else None
 
 
+def skill_value(v) -> float | None:
+    """A skill level from the API: a number, a numeric string, or an object with level/value."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return v
+    if isinstance(v, str):
+        try:
+            return float(v)
+        except ValueError:
+            return None
+    if isinstance(v, dict):
+        for k in ("level", "value", "points", "current"):
+            if k in v:
+                return skill_value(v[k])
+    return None
+
+
+def reward_boost(user: dict | None) -> float | None:
+    """Dungeon Reward Boost (Technology skill, %) from /user, or None when the answer doesn't have it."""
+    sk = (user or {}).get("skills") if isinstance(user, dict) else None
+    return skill_value(sk.get("dungeon_reward_boost")) if isinstance(sk, dict) else None
+
+
 def _pet(user: dict, name: str) -> float:
     """1 + level/100 when the pet sits in a pet slot, else 1."""
     for s in user.get("pet_slots") or []:
@@ -95,8 +119,9 @@ def gathering_bonus(user: dict) -> float | None:
 
 def _gather_exact(user: dict) -> float | None:
     ship, sk, dn = user.get("ship") or {}, user.get("skills") or {}, user.get("dungeons") or {}
-    gather = _setup(dn, "gathering", "gather", _num(sk, "dungeon_gather_boost"))
-    drop = [_num(sk, "gathering_rare_base_drop"), _num(sk, "gathering_common_base_drop")]
+    sk = sk if isinstance(sk, dict) else {}
+    gather = _setup(dn, "gathering", "gather", skill_value(sk.get("dungeon_gather_boost")))
+    drop = [skill_value(sk.get("gathering_rare_base_drop")), skill_value(sk.get("gathering_common_base_drop"))]
     laser, probes = _num(ship, "laser", "value"), _num(ship, "probes", "value")
     droids = user.get("droids")
     if not gather or None in drop or laser is None or probes is None or not isinstance(droids, list):
@@ -119,7 +144,7 @@ def use_run_gather(stats: dict | None, user: dict | None) -> None:
     if g is not None and stats.get("gather") is not None:
         stats.setdefault("page_gather", stats["gather"])
         stats["gather"] = g
-    boost = _num(user.get("skills") or {}, "dungeon_reward_boost")
+    boost = reward_boost(user)
     if boost is not None:
         stats["reward_boost"] = boost
 
@@ -143,45 +168,47 @@ def solo_stats_from_user(user: dict) -> dict | None:
     if not isinstance(user, dict):
         return None
     ship, sk, dn = user.get("ship") or {}, user.get("skills") or {}, user.get("dungeons") or {}
+    sk = sk if isinstance(sk, dict) else {}
     if not ship or not sk or not dn:
         return None
     val = lambda slot: _num(ship, slot, "value")
     st = user.get("stats") or {}
     parts = [_num(st, k) for k in ("power", "precision", "evasion", "hull", "available")]
     sb = sum(parts) // 4 if None not in parts else None
-    battle = _setup(dn, "battling", "battle", _num(sk, "dungeon_battle_boost"))
+    battle = _setup(dn, "battling", "battle", skill_value(sk.get("dungeon_battle_boost")))
     dragon = _pet(user, "Dragon")
     out = dict.fromkeys(STAT_NAMES)
 
-    atk = [_num(sk, "battling_weapon_boost"), _num(sk, "battling_precision_boost")]
+    atk = [skill_value(sk.get("battling_weapon_boost")), skill_value(sk.get("battling_precision_boost"))]
     if sb is not None and battle and val("weapon") is not None and None not in atk:
         out["damage"] = math.floor((sb + val("weapon")) * (1 + sum(atk) / 100) * dragon * battle)
-    dfn = [_num(sk, "battling_evasion_boost"), _num(sk, "battling_hull_boost")]
+    dfn = [skill_value(sk.get("battling_evasion_boost")), skill_value(sk.get("battling_hull_boost"))]
     clones = user.get("clones")
     if sb is not None and battle and val("shield") is not None and None not in dfn and isinstance(clones, list):
         out["hp"] = math.floor((sb + val("shield")) * (1 + sum(dfn) / 100) * len(clones) * dragon * battle)
 
-    explore = _setup(dn, "exploring", "explore", _num(sk, "dungeon_explore_boost"))
-    voy = _num(sk, "voyager_reward_boost")
+    explore = _setup(dn, "exploring", "explore", skill_value(sk.get("dungeon_explore_boost")))
+    voy = skill_value(sk.get("voyager_reward_boost"))
     if explore and voy is not None and val("engine") is not None and val("sensors") is not None:
         out["explore"] = math.floor((val("engine") + val("sensors")) * (1 + 2 * voy / 100)
                                     * _pet(user, "Owl") * explore)
 
-    craft = _setup(dn, "crafting", "craft", _num(sk, "dungeon_craft_boost"))
-    level, eff = _num(user, "levels", "crafting_level"), _num(sk, "base_module_efficiency_boost")
+    craft = _setup(dn, "crafting", "craft", skill_value(sk.get("dungeon_craft_boost")))
+    level, eff = _num(user, "levels", "crafting_level"), skill_value(sk.get("base_module_efficiency_boost"))
     values = [val(s) for s in SLOTS]
     mods = (user.get("base") or {}).get("modules")
     if craft and level is not None and eff is not None and None not in values and isinstance(mods, list):
         m = next((m for m in mods if m.get("name") == "Craftron 3000" and m.get("unlocked") and m.get("active")), None)
-        craftron = (m.get("level") or 0) * (1 + (m.get("tier") or 0)) * (1 + eff / 100) if m else 0
-        out["craft"] = math.floor(level * (1 + sum(values) / 1e3) * (1 + craftron / 1e4)
+        # The game's module value: level x (1 + tier/100) x (1 + Module efficiency/100).
+        craftron = (m.get("level") or 0) * (1 + (m.get("tier") or 0) / 100) * (1 + eff / 100) if m else 0
+        out["craft"] = math.floor(level * (1 + sum(values) / 1e3) * (1 + craftron / 1e3)
                                   * _pet(user, "Cat") * craft)
 
     out["gather"] = run_gather(user)
     bonus = gathering_bonus(user)
     if out["gather"] is not None and bonus is not None:
         out["page_gather"] = _gather_exact(user) * (1 + bonus / 100)
-    boost = _num(sk, "dungeon_reward_boost")
+    boost = reward_boost(user)
     if boost is not None:
         out["reward_boost"] = boost
 

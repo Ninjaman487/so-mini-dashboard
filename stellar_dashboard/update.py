@@ -3,9 +3,8 @@ from __future__ import annotations
 
 import json
 import re
-import threading
-import time
-import urllib.request
+
+from . import net, tasks
 
 RELEASES = "https://github.com/Ninjaman487/so-mini-dashboard/releases/latest"
 API = "https://api.github.com/repos/Ninjaman487/so-mini-dashboard/releases/latest"
@@ -23,20 +22,13 @@ class UpdateCheck:
         self.latest: str | None = None
         self.url = RELEASES
         if enabled:
-            threading.Thread(target=self._loop, daemon=True).start()
+            tasks.every(EVERY, self.check, name="update-check")
 
-    def _loop(self):
-        while True:
-            try:
-                req = urllib.request.Request(API, headers={"Accept": "application/vnd.github+json",
-                                                           "User-Agent": "so-mini-dashboard"})
-                with urllib.request.urlopen(req, timeout=10) as r:
-                    doc = json.load(r)
-                self.latest = str(doc.get("tag_name") or "") or None
-                self.url = doc.get("html_url") or RELEASES
-            except Exception:
-                pass
-            time.sleep(EVERY)
+    def check(self):
+        with net.get(API, {"Accept": "application/vnd.github+json", "User-Agent": "so-mini-dashboard"}, 10) as r:
+            doc = json.loads(r.read())
+        self.latest = str(doc.get("tag_name") or "") or None
+        self.url = doc.get("html_url") or RELEASES
 
     def state(self) -> dict:
         newer = bool(self.latest) and parse(self.latest) > parse(self.current)

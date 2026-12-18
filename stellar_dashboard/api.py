@@ -18,7 +18,10 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import zlib
 from pathlib import Path
+
+from . import net
 
 BASE = "https://steamapi.stellarodyssey.app/api"
 KEY_HEADER = "sodyssey-api-key"
@@ -32,14 +35,6 @@ RANKINGS_EVERY = 2 * 3600
 QUOTA_GROUP = {"/public/market/": "/public/market", "/public/rankings/": "/public/rankings"}
 # The minigame rankings the Progress tab shows, matched against the titles /public/rankings lists.
 MINIGAME_TITLES = {"stellar-defense": "defense", "stellar-doom": "doom", "stellar-highway": "highway"}
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *a, **k):
-        return None
-
-
-_OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 class _Blob(ctypes.Structure):
@@ -113,7 +108,7 @@ class GameAPI(threading.Thread):
         super().__init__(daemon=True, name="game-api")
         self.dir = Path(data_dir)
         self.keys = KeyFile(self.dir / "api_key")
-        self.opener = opener or _OPENER
+        self.opener = opener or net.OPENER
         self.clock = clock
         self.lock = threading.Lock()
         self.key = self.keys.load() if enabled else None
@@ -334,6 +329,48 @@ class GameAPI(threading.Thread):
             return "network"
         finally:
             self._save_quota()
+
+    def stream(self, ep: str, sink, chunk: int = 1 << 20) -> str:
+        """One call for a route too large to keep in memory: hands the decompressed body to ``sink``
+        piece by piece. Counts against the same daily budget. Returns "ok" or why it did not call."""
+        now = self.clock()
+        with self.lock:
+            key, problem = self.key, self.key_problem
+        if not key:
+            return "No API key"
+        if problem or now < self.blocked_until:
+            return problem or "Key suspended by the game"
+        self._roll_day(now)
+        group = quota_group(ep)
+        if self._left(group, now) <= 0:
+            return "Daily budget used; try again after the reset"
+        self.quota["used"][group] = self.quota["used"].get(group, 0) + 1
+        try:
+            with self._request(BASE, ep, key, None) as r:
+                self._note_budget(group, r.headers)
+                unzip = zlib.decompressobj(31) if r.headers.get("Content-Encoding") == "gzip" else None
+                while True:
+                    part = r.read(chunk)
+                    if not part:
+                        break
+                    sink(unzip.decompress(part) if unzip else part)
+                if unzip:
+                    sink(unzip.flush())
+            with self.lock:
+                self.status[ep] = "ok"
+            return "ok"
+        except urllib.error.HTTPError as e:
+            self._note_budget(group, e.headers or {})
+            if e.code == 429:
+                self.quota["left"][group] = 0
+            why = f"HTTP {e.code}"
+        except (OSError, ValueError, zlib.error) as e:
+            why = f"Network: {str(e)[:100]}"
+        finally:
+            self._save_quota()
+        with self.lock:
+            self.status[ep] = why
+        return why
 
     def _note_budget(self, group: str, headers):
         left = headers.get("X-Daily-Remaining") if headers else None
