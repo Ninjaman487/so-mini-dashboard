@@ -87,7 +87,7 @@ def test_304_is_free_and_sends_the_etag(tmp_path, monkeypatch):
     g.set_key("k")
     g.step(1_000_000.0)
     used = g.quota["used"]["/public/market"]
-    g.step(1_000_000.0 + 3601)
+    g.step(1_000_000.0 + 6 * 3600 + 1)
     assert seen == [None, '"m1"'] and g.quota["used"]["/public/market"] == used
     assert g.get("/public/market")[1] == MARKET
 
