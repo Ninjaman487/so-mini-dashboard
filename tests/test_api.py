@@ -85,9 +85,10 @@ def test_304_is_free_and_sends_the_etag(tmp_path, monkeypatch):
         return (200, MARKET, {"ETag": '"m1"', "Cache-Control": "max-age=120"}) if len(seen) == 1 else (304, {}, {})
     g, srv = make(tmp_path, {(STEAM, "/public/market"): market}, monkeypatch=monkeypatch)
     g.set_key("k")
+    g.want("/public/market", 3600)
     g.step(1_000_000.0)
     used = g.quota["used"]["/public/market"]
-    g.step(1_000_000.0 + 6 * 3600 + 1)
+    g.step(1_000_000.0 + 3601)
     assert seen == [None, '"m1"'] and g.quota["used"]["/public/market"] == used
     assert g.get("/public/market")[1] == MARKET
 

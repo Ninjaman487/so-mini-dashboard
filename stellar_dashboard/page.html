@@ -135,9 +135,9 @@ body.compact header { gap:8px; margin-bottom:8px; }
   <div id="main">
     <div class="seg" role="tablist" id="tabs">
       <button data-tab="overview" aria-pressed="false" hidden>Overview</button><!-- hidden for now: see HIDDEN_TABS -->
-      <button data-tab="resources" aria-pressed="true">Resources</button>
+      <button data-tab="resources" aria-pressed="false" hidden>Resources</button>
       <button data-tab="lab" aria-pressed="false" hidden>Lab</button>
-      <button data-tab="market" aria-pressed="false">Market</button>
+      <button data-tab="market" aria-pressed="false" hidden>Market</button>
       <button data-tab="progress" aria-pressed="false" id="progtab" hidden>Progress</button><!-- off for now: needs the in-game Minigames Leaderboard page; see GameReader.PROGRESS_TAB -->
     </div>
     <div class="fresh" id="fresh" aria-label="When this tab's numbers were read"></div>
@@ -266,10 +266,11 @@ function setCompact(on) { document.body.classList.toggle("compact", on); $("comp
 setCompact(localStorage.getItem("sd-compact") === "1");
 $("compact").onclick = () => setCompact(!document.body.classList.contains("compact"));
 const hooks = {tick: [], show: [], needs: [], boardRows: []};   // (S) · (tab) · (add, S) · (boardKey, S) -> [[label, html]]
-const HIDDEN_TABS = new Set(["overview", "lab"]), FIRST_TAB = "resources";   // built-in tabs kept on the page (still rendered) but not shown
+const HIDDEN_TABS = new Set(["overview", "lab", "resources", "market"]), FIRST_TAB = "dungeons";   // built-in tabs kept on the page (still rendered) but not shown
 let tab = localStorage.getItem("sd-tab") || FIRST_TAB;
 function showTab(t) {
-  if (HIDDEN_TABS.has(t) || !document.querySelector(`[data-view="${t}"]`)) t = FIRST_TAB;
+  const open = x => !HIDDEN_TABS.has(x) && document.querySelector(`[data-view="${x}"]`);
+  if (!open(t)) t = open(FIRST_TAB) ? FIRST_TAB : ([...document.querySelectorAll("#tabs button")].find(b => !b.hidden && open(b.dataset.tab)) || {dataset: {tab: FIRST_TAB}}).dataset.tab;
   tab = t; localStorage.setItem("sd-tab", t);
   document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-pressed", b.dataset.tab === t));
   document.querySelectorAll("[data-view]").forEach(s => s.hidden = s.dataset.view !== t);

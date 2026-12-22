@@ -1,6 +1,6 @@
 # SO Mini Dashboard
 
-It shows your resources, market prices, leaderboards and the best solo dungeons to run today.
+It shows leaderboards and the best solo dungeons to run today.
 
 It never performs any action in game.
 
@@ -24,11 +24,9 @@ and replace the old one. Your saved history is kept.
 
 ## Tabs
 
-- **Resources**: every currency, resource and material, with change per hour and value.
-- **Market**: best buy and sell price, spread and trend for every resource, from the game API every hour.
 - **Progress** (off for now): net worth, income per hour and the minigame leaderboards. Its wave, kill and time
   details are not in the game API. It comes back by setting `GameReader.PROGRESS_TAB = True`.
-- **Dungeons**: the solo dungeon entrances that pay the most relics today, an upgrade what-if and a relic tracker
+- **Dungeons**: the solo dungeon entrances that pay the most relics today and a relic tracker
   (relics per day and per run, next to what the plan predicted), from the game API.
   Prioritize can rank and plan by Obsidian, Ivory, Iron, Onyx or All Dungeon Powers instead of relics.
 - **Squad Bonuses**: what every squadron gives its members, by source.
@@ -46,7 +44,7 @@ Under the tabs, a strip shows when each number on the open tab was read.
 The dashboard reads the official read-only game API (the Steam game's API) with your personal key, every
 30 minutes, and nothing else from the game. It works the same whether you play in the Steam app or in a browser.
 It reads your account (resources, lab queue, skills, pets), solo dungeon entrances (with which ones you ran, where
-you are, your stations and wallet), your Dungeon Setup and solo stats, market prices, the minigame rankings,
+you are, your stations and wallet), your Dungeon Setup and solo stats, the minigame rankings,
 your squadron, every squadron's Space Stations and this week's Squad Dungeon entrances.
 
 The API does not give everything the game shows:

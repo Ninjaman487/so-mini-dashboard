@@ -52,8 +52,6 @@ tr.dg-off td { color:var(--muted); }
   <div class="card"><h2>Relic tracker <span class="count" id="dgtrsub"></span></h2>
     <p class="sub">Relics per day (UTC), from the game API's Relics earned and solo runs totals, read every 30 minutes.</p>
     <div id="dgtrack"></div></div>
-  <div class="card"><h2>Upgrades <span class="count" id="dgupsub"></span></h2>
-    <div id="dgsetup"></div><div id="dgups"></div><div id="dgbest" style="margin-top:8px"></div></div>
 </div>
 </template>
 
@@ -68,7 +66,6 @@ const access = a => `<span class="dg-tag ${a}">${{here:"In this system", voyager
 const ends = r => r.ends ? esc(SD.pretty(r.ends)) + (r.weak_stats?.length ? ` (${esc(r.weak_stats.join("/"))})` : "") : "–";
 const left = s => s == null ? "?" : s <= 0 ? "expired" : dur(s);
 const leftCell = s => s == null ? "?" : `<span class="dg-left" data-exp="${Math.round(at / 1000 + s)}">${left(s)}</span>`;
-const cost = c => Object.entries(c || {}).map(([k, v]) => `${short(v)} ${esc(SD.pretty(k))}`).join(", ");
 let V = null, busy = false, at = 0, again = false;
 
 const dgRoot = document.querySelector(".dg-t");
@@ -117,7 +114,7 @@ function render() {
   stamp();
   if (!V.ok) {
     $("dgmsg").innerHTML = `<div class="empty">${esc(V.why || "No data yet.")}</div>`;
-    for (const id of ["dghead", "dgplan", "dgents", "dgsetup", "dgups", "dgbest", "dgtrack"]) $(id).innerHTML = "";
+    for (const id of ["dghead", "dgplan", "dgents", "dgtrack"]) $(id).innerHTML = "";
     return;
   }
   $("dgmsg").innerHTML = (V.errors || []).map(e => `<div class="warnt">${esc(e)}</div>`).join("");
@@ -179,29 +176,6 @@ function render() {
   if (box && box.scrollTop !== entsTop) box.scrollTop = entsTop;   // after the height is set, or it snaps to the top
 
   tracker(V.tracker);
-
-  const U = V.upgrades;
-  if (!U) { $("dgupsub").textContent = ""; $("dgsetup").innerHTML = `<div class="empty">No Dungeon Setup data yet.</div>`; $("dgups").innerHTML = $("dgbest").innerHTML = ""; }
-  else if (!U.ok) { $("dgsetup").innerHTML = `<div class="empty">${esc(U.why)}</div>`; $("dgups").innerHTML = $("dgbest").innerHTML = ""; }
-  else {
-    $("dgupsub").textContent = `now ${short(U.per_run)} per run`;
-    $("dgsetup").innerHTML = `<table><tr><th>Activity</th><th class="n">Boost</th><th class="n">Tier</th><th class="n">Radiation</th><th class="n">Dungeon power held</th></tr>
-      ${Object.entries(U.setup).map(([a, s]) => {
-        const b = Object.entries(s).find(([x]) => x.endsWith("_boost")), t = Object.entries(s).find(([x]) => x.endsWith("_tier")),
-              p = Object.entries(s).find(([x]) => x.endsWith("_power"));
-        return `<tr><td>${esc(a)}</td><td class="n">${b ? b[1] : "–"}</td><td class="n">${t ? t[1] : "–"}</td><td class="n">${s.radiation_prot ?? "–"}</td>
-                <td class="n">${p ? short(p[1]) + ' <span class="mut">' + esc(SD.pretty(p[0])) + "</span>" : "–"}</td></tr>`; }).join("")}</table>`;
-    const ok = U.options.filter(o => o.gain > 0);
-    $("dgups").innerHTML = ok.length ? `<table style="margin-top:8px"><tr><th>Upgrade</th><th class="n">Relics/run</th><th class="n">Gain</th><th>Can buy</th><th>Cost</th><th class="n">Payback</th></tr>
-      ${ok.map(o => `<tr><td>${esc(o.label)}</td><td class="n">${short(o.after)}</td><td class="n pos">+${short(o.gain)}</td>
-        <td>${o.can_afford === true ? '<span class="pos">yes</span>' : o.can_afford === false ? '<span class="neg">no</span>' : '<span class="mut">?</span>'}</td>
-        <td>${cost(o.cost)}</td><td class="n" title="${o.relic_cost ? short(o.relic_cost) + " relics at the vendor" : ""}">${o.relic_cost ? Math.ceil(o.relic_cost / o.gain) + " runs" : o.runs_to_afford != null ? (o.runs_to_afford ? `afford in ${o.runs_to_afford} runs` : "now") : "–"}</td></tr>`).join("")}</table>`
-      : `<div class="empty">No upgrade adds relics now.</div>`;
-    const B = U.best;
-    $("dgbest").innerHTML = B.steps.length
-      ? `<b>Best buy now:</b> ${esc(B.steps.join(", "))} · ${short(B.before)} → ${short(B.after)} per run · ${cost(B.cost)}`
-      : `<span class="mut">Best buy now: none</span>`;
-  }
 }
 
 function tracker(T) {

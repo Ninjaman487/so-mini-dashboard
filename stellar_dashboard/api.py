@@ -29,7 +29,7 @@ DAILY = 50
 RESERVE = 2              # calls per route left unused, so a clock skew never tips a route over
 MIN_GAP = 0.3            # seconds between calls (the API allows 5 a second per IP)
 # Route -> seconds between calls. Market and rankings answer with Cache-Control, which wins when longer.
-ENDPOINTS = {"/public/user": 1800, "/public/solodungeons": 1800, "/public/market": 6 * 3600}
+ENDPOINTS = {"/public/user": 1800, "/public/solodungeons": 1800}
 RANKINGS_EVERY = 2 * 3600
 QUOTA_GROUP = {"/public/market/": "/public/market", "/public/rankings/": "/public/rankings"}
 # The minigame rankings the Progress tab shows, matched against the titles /public/rankings lists.
