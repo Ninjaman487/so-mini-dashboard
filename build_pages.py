@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-PACKAGES = ("stellar_dashboard", "relic_planner", "squads", "crafts", "galaxymap", "squadstats")
+PACKAGES = ("stellar_dashboard", "relic_planner", "squads", "crafts", "galaxymap", "squadstats", "craftlevels")
 
 
 def build(out: Path = ROOT / "site") -> Path:

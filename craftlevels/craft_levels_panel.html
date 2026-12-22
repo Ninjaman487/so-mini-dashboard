@@ -1,0 +1,328 @@
+<style>
+.cl { font-size:13px; }
+.cl .card { padding:10px 12px; margin-bottom:8px; }
+.cl-bar { display:flex; gap:6px; align-items:center; }
+.cl-bar h2 { margin:0 6px 0 0 !important; }
+.cl-tiles { display:grid; grid-template-columns:repeat(4, minmax(150px, 1fr)); gap:8px; margin-top:8px; }
+.cl-tile { border:1px solid var(--grid); border-radius:8px; padding:6px 10px; min-height:62px; box-sizing:border-box; }
+.cl-tile .k { font-size:11.5px; color:var(--ink2); }
+.cl-tile .v { font-size:22px; font-weight:650; font-variant-numeric:tabular-nums; color:var(--ink); }
+.cl-tile .s { font-size:11.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.cl-row { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:flex-end; margin-top:8px; }
+.cl-row h3 { margin:0; font-size:12.5px; width:118px; align-self:center; color:var(--ink); }
+.cl-row label { white-space:nowrap; display:flex; flex-direction:column; gap:1px; font-size:11.5px; color:var(--ink2); }
+.cl-row label i, .cl-t i { font-style:normal; color:var(--muted); }
+.cl input[type=number] { font:inherit; font-size:13px; color:var(--ink); background:var(--surface);
+  border:1px solid var(--axis); border-radius:6px; padding:2px 5px; width:92px; box-sizing:border-box; }
+.cl input.wide { width:120px; }
+.cl .ck { flex-direction:row !important; align-items:center; gap:4px; padding-bottom:3px; }
+.cl-row > .ck, .cl-row > label:first-of-type { min-width:92px; }
+.cl .ro { font-variant-numeric:tabular-nums; color:var(--ink); padding:3px 0; min-width:70px; display:inline-block; }
+.cl-off { opacity:.35; pointer-events:none; }
+.cl table td, .cl table th { padding:3px 6px; }
+.cl-t { table-layout:fixed; width:100%; }
+.cl-t td:first-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.cl-t td.c, .cl-t th.c { text-align:center; }
+.cl-t td.n, .cl-t th.n { text-align:right; font-variant-numeric:tabular-nums; }
+.cl-t .btn { padding:0 5px; font-size:11.5px; }
+.cl-up { color:var(--good); } .cl-down { color:var(--bad); }
+.cl-foot { color:var(--muted); font-size:11.5px; margin:6px 0 0; }
+.cl-note { color:var(--warn); font-size:12px; margin:4px 0 0; min-height:1.3em; }
+</style>
+
+<template id="cl-view"><div class="cl">
+  <div class="card">
+    <div class="cl-bar"><h2>Crafting Levels</h2>
+      <span style="flex:1"></span><span class="mut" id="clread" style="font-size:12px"></span>
+      <button class="btn" id="clreset" style="padding:2px 8px" title="Put your current values back in every field">Reset to current</button></div>
+    <div class="cl-tiles">
+      <div class="cl-tile"><div class="k">Craftron 3000 XP Bonus</div><div class="v" id="clbonusv">–</div><div class="s" id="clbonuss"></div></div>
+      <div class="cl-tile"><div class="k">Crafting Level reached</div><div class="v" id="clend">–</div><div class="s" id="clends"></div></div>
+      <div class="cl-tile"><div class="k">Levels from your Metal Scrap</div><div class="v" id="clgain">–</div><div class="s" id="clgains"></div></div>
+      <div class="cl-tile"><div class="k">Crafting XP gained</div><div class="v" id="clxp">–</div><div class="s" id="clxps"></div></div>
+    </div>
+    <p class="cl-note" id="clnote"></p>
+  </div>
+
+  <div class="card">
+    <div class="cl-row" style="margin-top:0">
+      <h3>Progress</h3>
+      <label><span>Crafting Lvl <i id="clc-level"></i></span><input type="number" id="cl-level" min="0"></label>
+      <label><span>Current XP <i id="clc-xp"></i></span><input type="number" id="cl-xp" min="0" class="wide"></label>
+      <label title="XP the game asks for to reach the next level. Later levels are estimated at +10% each."><span>XP to Next Lvl <i id="clc-target"></i></span><input type="number" id="cl-target" min="0" class="wide"></label>
+      <label title="All of it can go into one Craftron 3000 conversion"><span>Metal Scrap <i id="clc-scrap"></i></span><input type="number" id="cl-scrap" min="0" class="wide"></label>
+      <label title="The Crafting Level you want to reach through the Craftron 3000"><span>Target Level</span><input type="number" id="cl-goal" min="0"></label>
+    </div>
+    <div class="cl-row">
+      <h3>Craftron 3000</h3>
+      <label class="ck"><input type="checkbox" id="cl-use_craftron" checked> Use</label>
+      <label class="clcr"><span>Level <i id="clc-craftron_level"></i></span><input type="number" id="cl-craftron_level" min="0"></label>
+      <label class="clcr"><span>Tier <i id="clc-craftron_tier"></i></span><input type="number" id="cl-craftron_tier" min="0"></label>
+      <label class="clcr" title="Module Efficiency (Technology)"><span>Module Eff % <i id="clc-efficiency"></i></span><input type="number" id="cl-efficiency" min="0"></label>
+      <label class="clcr" title="floor(Level × (1 + Tier/100) × (1 + Module Eff/100))">Module Boost<span class="ro" id="clboost"></span></label>
+      <label class="clcr" title="The Module line in the game: Module Boost ÷ 20">Module %<span class="ro" id="clmodpct"></span></label>
+      <label class="clcr" title="The server raises your Crafting Level during the conversion, so each level's XP uses the bonus at that level">Conversion<span class="ro">Level by level, like the game</span></label>
+    </div>
+    <div class="cl-row">
+      <h3>Blueprints</h3>
+      <label title="Blueprints to craft before the rest of the scrap goes to the Craftron 3000"><span>Blueprints</span><input type="number" id="cl-blueprints" min="0" value="0"></label>
+      <label class="clbp" title="Metal Scrap the blueprint uses (grows with level and rarity)">Scrap per Blueprint<input type="number" id="cl-bp_scrap" min="0" value="0" class="wide"></label>
+      <label class="clbp ck" title="+100% while the starter bonus runs"><input type="checkbox" id="cl-starter"> Starter Bonus</label>
+      <label class="clbp">XP per Blueprint<span class="ro" id="clbpxp"></span></label>
+      <label class="clbp">XP per Scrap<span class="ro" id="clbpper"></span></label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 style="margin:0 0 6px">Target Level <span class="count" id="clgoalsub"></span></h2>
+    <table class="cl-t">
+      <colgroup><col style="width:26%"><col style="width:26%"><col style="width:28%"><col style="width:20%"></colgroup>
+      <thead><tr><th>Bonuses</th><th class="n">Metal Scrap needed</th><th class="n">You have</th><th class="n">Short / over</th></tr></thead>
+      <tbody id="clgoal"></tbody>
+    </table>
+    <p class="cl-foot">Through the Craftron 3000, level by level. Levels after your next one use an estimate (+10% XP a level).</p>
+  </div>
+
+  <div class="card">
+    <table class="cl-t">
+      <colgroup><col style="width:26%"><col style="width:26%"><col style="width:28%"><col style="width:20%"></colgroup>
+      <thead><tr><th>Bonus (as the game lists it)</th><th>What-If</th><th>Current</th><th class="n">In Craftron 3000</th></tr></thead>
+      <tbody id="clbonus"></tbody>
+    </table>
+    <p class="cl-foot">Craftron 3000 XP = Metal Scrap × (1 + bonus/100). Bonus = (Crafting Level + Pets + Global Boost + Catalysts + Companions + PvP) × Empire × Technology × Subscription × Forge × Body Type × Module × Dungeon × XP Mastery (1.09 per Crafting Level above 180).</p>
+  </div>
+</div></template>
+
+<script>
+(() => {
+const {$, nf, api} = SD;
+SD.addTab("craftlevels", "Crafting Levels", "").append(document.getElementById("cl-view").content.cloneNode(true));
+
+// ---- formulas (Python copy in craft_levels.py)
+const GROWTH = 1.10, MAST_BASE = 1.09, MAST_ANCHOR = 180, EMPIRE_H = 60000, CAT = 3, PREMIUM = 10, BODY = 10,
+      FORGE = 3, BURST = 50, STARTER = 100, BP_BASE = 50, MAX_LEVELS = 5000, MAX_BP = 100000;
+const dungeonBonus = e => { e = Math.floor(e || 0); let t = Math.min(e, 5) * 5;
+  if (e > 5) t += Math.min(e - 5, 5) * 4; if (e > 10) t += Math.min(e - 10, 10) * 3; if (e > 20) t += (e - 20) * 2; return t; };
+const moduleBoost = (l, t, e) => Math.floor((l || 0) * (1 + (t || 0) / 100) * (1 + (e || 0) / 100));
+const mastery = l => Math.pow(MAST_BASE, Math.max(0, l - MAST_ANCHOR));
+const empirePct = pw => pw > 0 ? 100 * pw / (pw + EMPIRE_H) : 0;
+const round2 = x => Number(x.toFixed(2));
+
+function craftronBonus(p, level = p.level) {
+  let s = level + CAT * p.cat + p.global + p.catalyst + p.xeno + p.tiles;
+  s *= 1 + p.empire / 100;
+  if (p.tech > 0) s *= 1 + p.tech / 100;
+  if (p.premium) s *= 1 + PREMIUM / 100;
+  s *= 1 + moduleBoost(p.craftron_level, p.craftron_tier, p.efficiency) / 2000;
+  if (p.body) s *= 1 + BODY / 100;
+  s *= 1 + Math.floor(p.forge * FORGE) / 100;
+  s *= 1 + dungeonBonus(p.dungeon) / 100;
+  s *= mastery(level);
+  return round2(s);
+}
+const convert = (scrap, bonus) => Math.floor(scrap * (1 + bonus / 100));
+function blueprintXp(p, level = p.level) {
+  const t = Math.floor((BP_BASE * (1 + p.tech / 100) + p.bp_scrap) * mastery(level));
+  let n = t + t * (CAT * p.cat + p.global + (p.body ? BODY : 0) + dungeonBonus(p.dungeon) + p.xeno) / 100;
+  n += n * (p.tiles + (p.premium ? PREMIUM : 0)) / 100;
+  n *= 1 + BURST * FORGE * p.forge / 100 / 100;
+  if (p.starter) n *= 1 + STARTER / 100;
+  return n * (1 + p.catalyst / 100);
+}
+function plan(p, stepwise = true) {
+  let level = Math.floor(p.level || 0), xp = p.xp || 0, need = p.target || 0, scrap = p.scrap || 0;
+  if (need <= 0) return null;
+  const start = level; let total = 0, bpLeft = Math.min(Math.floor(p.blueprints || 0), MAX_BP), bpUsed = 0;
+  const up = () => { while (xp >= need && level - start < MAX_LEVELS) { xp -= need; level++; need *= GROWTH; } };
+  while (bpLeft > 0 && scrap >= p.bp_scrap && level - start < MAX_LEVELS) {
+    const g = blueprintXp(p, level); xp += g; total += g; scrap -= p.bp_scrap; bpLeft--; bpUsed++; up();
+  }
+  if (p.use_craftron && scrap > 0) {
+    if (!stepwise) { const g = convert(scrap, craftronBonus(p, level)); xp += g; total += g; scrap = 0; up(); }
+    else while (scrap > 0 && level - start < MAX_LEVELS) {
+      const b = craftronBonus(p, level), use = Math.min(scrap, Math.max(1, Math.ceil((need - xp) / (1 + b / 100))));
+      const g = convert(use, b); xp += g; total += g; scrap -= use; up();
+    }
+  }
+  return {level, gained: level - start, total, scrap, progress: need ? xp / need : 0, xp, need, bpUsed, capped: level - start >= MAX_LEVELS};
+}
+// Scrap for the next n levels through the Craftron 3000, one level at a time.
+function scrapFor(p, n) {
+  let need = p.target - p.xp, lvl = p.level, t = p.target, scrap = 0;
+  for (let i = 0; i < n; i++) {
+    scrap += Math.ceil(Math.max(0, need) / (1 + craftronBonus(p, lvl) / 100));
+    lvl++; t *= GROWTH; need = t;
+  }
+  return scrap;
+}
+// ---- page
+const BONUSES = [
+  {k: "level_ro", label: "Crafting Level", kind: "ro", title: "Your Crafting Level, added as a %"},
+  {k: "cat", label: "Pets (Cat Lvl)", kind: "num", title: "Cat in a pet slot: 3% per level"},
+  {k: "global", label: "Global Boost %", kind: "sel", opts: [0, 5, 10, 15, 20, 25], title: "Global XP boost: 5% per tier (time left: >0, 6 h, 12 h, 24 h, 48 h)"},
+  {k: "catalyst", label: "Catalysts %", kind: "num", title: "Crafting XP catalysts on your equipped ship parts (crafting profile)"},
+  {k: "xeno", label: "Companions %", kind: "num", title: "Companion collection Crafting XP bonus"},
+  {k: "tiles", label: "PvP Crafting Tiles", kind: "tiles", title: "Up to 3 Crafting zones: Low 5%, Mid 10%, High 15%, Elite 25% (only one Elite at a time)"},
+  {k: "empire", label: "Empire %", kind: "num", title: "100 × Empire Power ÷ (Empire Power + 60,000)"},
+  {k: "tech", label: "Technology %", kind: "num", title: "Crafting Base XP Boost (Technology)"},
+  {k: "premium", label: "Subscription", kind: "ck", title: "Premium: ×1.10"},
+  {k: "module_ro", label: "Module", kind: "ro", title: "Craftron 3000 Module Boost ÷ 20, as a %"},
+  {k: "body", label: "Body Type", kind: "ck", title: "Base on a crafting body: ×1.10"},
+  {k: "forge", label: "Forge Lvl", kind: "num", title: "Squadron Forge: floor(3 × level)%"},
+  {k: "dungeon", label: "Dungeon Lvl", kind: "num", title: "Squadron's highest Crafting dungeon run: +5%/level to 5, +4% to 10, +3% to 20, then +2%"},
+];
+const NUM = ["level", "xp", "target", "scrap", "craftron_level", "craftron_tier", "efficiency", "blueprints", "bp_scrap",
+             "cat", "catalyst", "xeno", "empire", "tech", "forge", "dungeon"];
+let cur = {}, at = null, loaded = false;
+const val = id => { const x = Number($("cl-" + id).value); return Number.isFinite(x) ? x : 0; };
+const fmt = x => !Number.isFinite(x) ? "–" : Math.abs(x) >= 1e12 ? `${(x / 1e12).toFixed(2)}T` : Math.abs(x) >= 1e9 ? `${(x / 1e9).toFixed(2)}B`
+  : Math.abs(x) >= 1e6 ? `${(x / 1e6).toFixed(2)}M` : nf.format(Math.round(x));
+const pct = x => `${Number.isInteger(x) ? x : x.toFixed(2).replace(/\.?0+$/, "")}%`;
+
+$("clbonus").innerHTML = BONUSES.map(b => `<tr title="${b.title}">
+  <td>${b.label}</td>
+  <td>${b.kind === "ck" ? `<label class="ck"><input type="checkbox" id="cl-${b.k}"> On</label>`
+      : b.kind === "ro" ? `<span class="ro" id="cl-${b.k}"></span>`
+      : b.kind === "tiles" ? [0, 1, 2].map(i => `<select id="cl-tile${i}" style="font:inherit;font-size:13px;width:64px">${[0, 5, 10, 15, 25].map(o => `<option value="${o}">${o ? o + "%" : "None"}</option>`).join("")}</select>`).join(" ")
+      : b.kind === "sel" ? `<select id="cl-${b.k}" style="font:inherit;font-size:13px;width:92px">${b.opts.map(o => `<option value="${o}">${o}%</option>`).join("")}</select>`
+      : `<input type="number" id="cl-${b.k}" min="0" step="any">`}</td>
+  <td><i id="clc-${b.k}"></i></td>
+  <td class="n" id="cle-${b.k}"></td></tr>`).join("");
+// Only one Elite (25%) zone at a time: an Elite pick in one slot grays it out in the others.
+const tileSel = () => [0, 1, 2].map(i => $("cl-tile" + i));
+function tileRules() {
+  const v = tileSel().map(x => Number(x.value));
+  tileSel().forEach((x, i) => { x.querySelector('option[value="25"]').disabled = v.some((w, j) => j !== i && w === 25); });
+}
+function setTiles(list) {
+  const l = (list || []).filter(x => x > 0).slice(0, 3).sort((a, b) => b - a);
+  tileSel().forEach((x, i) => { x.value = [5, 10, 15, 25].includes(l[i]) ? l[i] : 0; }); tileRules();
+}
+
+function read() {
+  const p = {};
+  NUM.forEach(k => p[k] = val(k));
+  p.global = Number($("cl-global").value) || 0;
+  p.tile_list = tileSel().map(x => Number(x.value)); p.tiles = p.tile_list.reduce((a, b) => a + b, 0);
+  ["use_craftron", "premium", "body", "starter"].forEach(k => p[k] = $("cl-" + k).checked);
+  return p;
+}
+const CUR_NUM = ["level", "xp", "target", "scrap", "craftron_level", "craftron_tier", "efficiency", "cat", "catalyst", "xeno", "empire", "tech", "forge", "dungeon"];
+function fromCurrent() {
+  const p = read();
+  CUR_NUM.forEach(k => { if (cur[k] != null) p[k] = cur[k]; });
+  ["premium", "body"].forEach(k => { if (cur[k] != null) p[k] = !!cur[k]; });
+  p.global = cur.global || 0; p.use_craftron = true;
+  return p;   // PvP tiles: the picks above apply to both
+}
+function useCurrent() {
+  CUR_NUM.forEach(k => { if (cur[k] != null) $("cl-" + k).value = cur[k]; });
+  ["premium", "body"].forEach(k => { if (cur[k] != null) $("cl-" + k).checked = !!cur[k]; });
+  setTiles(cur.tile_list || []);
+  $("cl-global").value = [0, 5, 10, 15, 20, 25].includes(cur.global) ? cur.global : 0; $("cl-use_craftron").checked = true;
+  const show = (k, txt) => { const el = $("clc-" + k); if (el) el.textContent = txt; };
+  const paren = v => v != null ? `(${typeof v === "number" ? fmt(v) : v})` : "";
+  ["level", "xp", "target", "scrap", "craftron_level", "craftron_tier", "efficiency"].forEach(k => show(k, paren(cur[k])));
+  const nr = "not read";
+  show("cat", cur.cat != null ? `Lvl ${cur.cat}` : nr);
+  show("global", cur.global != null ? `${cur.global}% from the game` : "pick the running boost");
+  show("catalyst", cur.catalyst != null ? pct(cur.catalyst) + " (estimate)" : nr);
+  show("xeno", cur.xeno != null ? pct(cur.xeno) : nr);
+  show("tiles", cur.tiles != null ? `${pct(cur.tiles)} from ${cur.tiles_count || 0} zone${cur.tiles_count === 1 ? "" : "s"}` : nr);
+  show("empire", cur.empire != null ? `${pct(round2(cur.empire))} (Empire Power ${fmt(cur.empire_power)})` : nr);
+  show("tech", cur.tech != null ? pct(cur.tech) : nr);
+  show("premium", cur.premium != null ? (cur.premium ? "Active" : "Not active") : nr);
+  show("body", cur.body ? "Crafting body" : cur.body_type ? `${cur.body_type[0].toUpperCase() + cur.body_type.slice(1)} (tick if it gives the crafting bonus)` : nr);
+  show("forge", cur.forge != null ? `Lvl ${cur.forge}` : nr);
+  show("dungeon", cur.dungeon != null ? `Lvl ${cur.dungeon} (${dungeonBonus(cur.dungeon)}%)` : nr);
+}
+
+function effects(p) {
+  const mb = moduleBoost(p.craftron_level, p.craftron_tier, p.efficiency);
+  return {level_ro: `+${p.level}%`, cat: `+${pct(CAT * p.cat)}`, global: `+${p.global}%`, catalyst: `+${pct(p.catalyst)}`,
+    xeno: `+${pct(p.xeno)}`, tiles: `+${pct(p.tiles)}`, empire: `×${(1 + p.empire / 100).toFixed(3)}`,
+    tech: `×${(1 + p.tech / 100).toFixed(2)}`, premium: p.premium ? "×1.10" : "×1.00", module_ro: `×${(1 + mb / 2000).toFixed(3)}`,
+    body: p.body ? "×1.10" : "×1.00", forge: `×${(1 + Math.floor(p.forge * FORGE) / 100).toFixed(2)}`,
+    dungeon: `×${(1 + dungeonBonus(p.dungeon) / 100).toFixed(2)}`};
+}
+
+// Tile changes that are possible: 3 zones at most, one Elite (25%) at a time.
+function tileRows(p) {
+  const l = [...p.tile_list].sort((a, b) => b - a), free = l.filter(x => !x).length, elite = l.includes(25);
+  const set = list => q => { q.tile_list = list; q.tiles = list.reduce((a, b) => a + b, 0); };
+  const fill = v => { const n = [...l]; n[n.indexOf(0)] = v; return n; };
+  const best = [25, 15, 15];
+  return [
+    [free ? "Hold one more High tile (+15%)" : "Hold one more High tile (no free slot)", free ? set(fill(15)) : null],
+    [!free ? "Hold the Elite tile (no free slot)" : elite ? "Hold the Elite tile (you have it)" : "Hold the Elite tile (+25%)", free && !elite ? set(fill(25)) : null],
+    ["Best tiles: Elite + 2 High (55%)", set(best)],
+  ];
+}
+
+function calc() {
+  const p = read(), r = plan(p), cp = loaded && cur.level != null ? fromCurrent() : null, c = cp ? plan(cp) : null;
+  goalRows(p, cp);
+  document.querySelectorAll(".cl .clcr").forEach(el => el.classList.toggle("cl-off", !p.use_craftron));
+  document.querySelectorAll(".cl .clbp").forEach(el => el.classList.toggle("cl-off", p.blueprints <= 0));
+  const mb = moduleBoost(p.craftron_level, p.craftron_tier, p.efficiency), e = effects(p);
+  BONUSES.forEach(b => $("cle-" + b.k).textContent = e[b.k] || "");
+  $("cl-level_ro").textContent = `${p.level}%`;
+  $("cl-module_ro").textContent = `${Math.floor(mb / 20)}%`;
+  $("clboost").textContent = nf.format(mb);
+  $("clmodpct").textContent = `${Math.floor(mb / 20)}%`;
+  const bonus = craftronBonus(p);
+  $("clbonusv").textContent = nf.format(bonus);
+  $("clbonuss").textContent = `${(1 + bonus / 100).toFixed(2)} XP per Metal Scrap now`;
+  const bpX = blueprintXp(p);
+  $("clbpxp").textContent = fmt(bpX);
+  $("clbpper").textContent = p.bp_scrap > 0 ? (bpX / p.bp_scrap).toFixed(2) : "–";
+  if (!r) {
+    ["clgain", "clend", "clxp"].forEach(id => $(id).textContent = "–");
+    ["clgains", "clends", "clxps"].forEach(id => $(id).textContent = "");
+    $("clnote").textContent = "Type XP to Next Lvl (the game's target for your current level) to start.";
+    return;
+  }
+  const delta = c ? r.level + r.progress - (c.level + c.progress) : 0;
+  $("clend").textContent = nf.format(r.level) + (r.capped ? "+" : "");
+  $("clends").textContent = `+${Math.floor(r.progress * 100)}% toward ${nf.format(r.level + 1)}`;
+  $("clgain").textContent = nf.format(r.gained);
+  $("clgains").innerHTML = (c ? `Current: ${nf.format(c.gained)} · What-If <span class="${delta > 0 ? "cl-up" : delta < 0 ? "cl-down" : ""}">${delta >= 0 ? "+" : ""}${delta.toFixed(2)}</span>` : "");
+  $("clxp").textContent = fmt(r.total);
+  $("clxps").textContent = `Metal Scrap left: ${fmt(r.scrap)}` + (p.blueprints > 0 ? ` · ${nf.format(r.bpUsed)} Blueprints` : "");
+  const notes = [];
+  if (cur.craftron_unlocked === false) notes.push("Your Craftron 3000 is not unlocked yet.");
+  if (!p.use_craftron && p.blueprints <= 0) notes.push("Turn on the Craftron 3000 or plan some Blueprints to use the scrap.");
+  if (p.blueprints > 0 && p.use_craftron && p.bp_scrap > 0 && bpX / p.bp_scrap < 1 + bonus / 100)
+    notes.push("The Craftron 3000 gives more XP per Metal Scrap than these Blueprints.");
+  if (r.gained > 1) notes.push("Levels after your next one use an estimate (+10% XP a level); the game only tells the current target.");
+  $("clnote").textContent = notes.join(" ");
+}
+
+function goalRows(p, c) {
+  const goal = Math.floor(val("goal")), n = goal - Math.floor(p.level || 0);
+  $("clgoalsub").textContent = goal > 0 ? `Crafting Level ${nf.format(goal)}` : "";
+  const row = (name, q) => {
+    if (!q) return `<tr><td>${name}</td><td class="n mut">–</td><td class="n mut">–</td><td class="n mut">–</td></tr>`;
+    const need = n > 0 && q.target > 0 ? scrapFor(q, n) : 0, d = q.scrap - need;
+    return `<tr><td>${name}</td><td class="n">${fmt(need)}</td><td class="n">${fmt(q.scrap)}</td>
+      <td class="n ${d >= 0 ? "cl-up" : "cl-down"}">${d >= 0 ? fmt(d) + " over" : fmt(-d) + " short"}</td></tr>`;
+  };
+  const ok = goal > 0 && p.target > 0;
+  $("clgoal").innerHTML = row("Current", ok ? c : null) + row("What-If", ok ? p : null);
+}
+
+async function load(reset) {
+  try {
+    const r = await api("/api/craft-levels");
+    cur = r.current || {}; at = r.at;
+    $("clread").textContent = at ? `Updated ${SD.ago(at)}` : "Not updated yet";
+  } catch { $("clread").textContent = "Could not read current values"; }
+  if (reset || !loaded) useCurrent();
+  loaded = true; calc();
+}
+
+document.querySelectorAll("[data-view=craftlevels] input, [data-view=craftlevels] select").forEach(el => el.addEventListener("input", () => { tileRules(); calc(); }));
+$("clreset").onclick = () => load(true);
+SD.hooks.show.push(t => { if (t === "craftlevels") load(false); });
+})();
+</script>

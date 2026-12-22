@@ -36,6 +36,8 @@ and replace the old one. Your saved history is kept.
   nearest station.
 - **Dungeon Stats**: your five Squad Dungeon stats (Damage, HP, Gather, Craft, Explore) worked out with the
   formulas in [docs/SQUAD_DUNGEON_FORMULAS.md](docs/SQUAD_DUNGEON_FORMULAS.md).
+- **Crafting Levels**: how many Crafting levels your Metal Scrap buys through the Craftron 3000, with a What-If column
+  for every bonus and the Metal Scrap you are short or over for a Target Level.
 
 Under the tabs, a strip shows when each number on the open tab was read.
 

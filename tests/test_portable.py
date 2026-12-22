@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = ("stellar_dashboard", "relic_planner", "squads", "crafts", "galaxymap", "squadstats")
+PACKAGES = ("stellar_dashboard", "relic_planner", "squads", "crafts", "galaxymap", "squadstats", "craftlevels")
 NOT_IN_BROWSER = {"subprocess", "socket", "multiprocessing", "webbrowser", "ctypes", "http.server",
                   "socketserver", "tkinter", "sqlite3"}
 BANNED_CALLS = ("threading.Thread(", "Thread(target", "urlopen(", "time.sleep(")

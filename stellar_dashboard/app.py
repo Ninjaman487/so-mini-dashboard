@@ -23,7 +23,8 @@ def builtin_addons() -> list:
     from crafts.crafts import CraftsAddon
     from galaxymap.galaxymap import MapAddon
     from squadstats.squadstats import SquadStatsAddon
-    return [DungeonsAddon(), SquadsAddon(), CraftsAddon(), MapAddon(), SquadStatsAddon()]
+    from craftlevels.craft_levels import CraftLevelsAddon
+    return [DungeonsAddon(), SquadsAddon(), CraftsAddon(), MapAddon(), SquadStatsAddon(), CraftLevelsAddon()]
 
 
 def make_parser(addons=()) -> argparse.ArgumentParser:
