@@ -14,6 +14,7 @@ def _rad_round(r: int) -> bool:
     return r > 1 and (r - 1) % F.RAD_EVERY == 0
 
 POWERUPS = (None, "lifeRestore", "dungeonStrength", "blockChance")
+BLOCK_CHANCE = 0.25   # Block Chance: about 1 enemy hit in 4 does no damage (measured from runs); the average is used
 
 
 def simulate_level(stats: dict, dungeon: dict, powerup: str | None = None,
@@ -54,6 +55,8 @@ def simulate_level(stats: dict, dungeon: dict, powerup: str | None = None,
             mult = 1.25 if kind == "boss" else 1
             enemy = math.floor(F.boss_hp(w) * mult * T)
             hit = math.floor(F.boss_dmg(w) * mult * T)
+            if powerup == "blockChance":
+                hit = math.floor(hit * (1 - BLOCK_CHANCE))
             mine = math.floor(dmg * (1 + (weak.get(boss_weak, 0) or 0) / 100))
             radd = F.radiation_damage(max_hp, kind, rad, need)
             r = 0

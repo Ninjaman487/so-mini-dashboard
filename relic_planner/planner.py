@@ -9,8 +9,8 @@ from .powers import for_run
 from .relic_model import RelicModel
 from .sim import RunResult, simulate_run
 
-POWERUP_NAMES = {None: "none", "lifeRestore": "Life restore", "dungeonStrength": "Dungeon strength",
-                 "blockChance": "Block chance"}
+POWERUP_NAMES = {None: "none", "lifeRestore": "Life Restore", "dungeonStrength": "Dungeon Strength",
+                 "blockChance": "Block Chance"}
 
 
 # What the ranking can put first: relics, one Dungeon Power, or all four Dungeon Powers together.
@@ -29,8 +29,8 @@ def score(run: RunResult, dungeon: dict, model: RelicModel, by: str = "relics") 
     return float(sum(pw.values()) if by == "powers" else pw[by])
 
 
-# Power-Ups the simulator can model. Block chance is not modelled, so it is never suggested.
-MODELLED_POWERUPS = ("lifeRestore", "dungeonStrength")
+# Power-Ups the simulator can model. Block Chance is random, so it is planned at its average.
+MODELLED_POWERUPS = ("lifeRestore", "dungeonStrength", "blockChance")
 
 
 @dataclass
