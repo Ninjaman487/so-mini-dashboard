@@ -73,6 +73,15 @@ def starting_level(recent_clears: list[int] | None, highest_cleared: int | None)
     return max(1, med - 10)
 
 
+def clears_for_start(start_level: int, highest_cleared: int | None = None) -> list[int]:
+    """Six recent clears that give this start level, standing in for the real ones when they are
+    unknown, so the runs after the next one still get a sensible start level."""
+    clear = start_level + 10
+    if start_level <= 1 and highest_cleared:
+        clear = min(clear, highest_cleared)
+    return [clear] * 6
+
+
 ROOM_ACTIVITY = {"battle": "battling", "boss": "battling", "gather": "gathering",
                  "craft": "crafting", "explore": "exploring"}
 

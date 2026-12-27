@@ -140,6 +140,52 @@ def _boss_cleared(res: dict) -> tuple[bool, int]:
     return not res["terminated_early"], F.MAX_ROUNDS
 
 
+def boss_win_chance(stats: dict, dungeon: dict, level: int) -> tuple[float, int]:
+    """(chance to clear ``level`` with Block Chance, boss rounds it takes). Each boss hit has a
+    BLOCK_CHANCE chance to do nothing, so this adds up every order the blocks can come in."""
+    res = simulate_level(stats, dungeon, None, level)
+    hp, rooms = stats.get("hp") or 0, res["steps"]
+    k = next((i for i, s in enumerate(rooms) if s["type"] == "boss"), None)
+    if k is None or rooms[k]["status"] == "skipped":
+        ok, rounds = _boss_cleared(res)
+        return (1.0 if ok else 0.0), rounds
+    if k:
+        hp = rooms[k - 1]["hp_remaining"]
+    T = F.difficulty_factor(dungeon.get("difficulty_modifier") or 0)
+    enemy, hit = math.floor(F.boss_hp(level) * 1.25 * T), math.floor(F.boss_dmg(level) * 1.25 * T)
+    weak = (stats.get("weakness") or {}).get(dungeon.get("boss_weakness"), 0) or 0
+    mine = math.floor((stats.get("damage") or 0) * (1 + weak / 100))
+    rounds = math.ceil(enemy / mine) if mine > 0 else F.MAX_ROUNDS + 1
+    if rounds > F.MAX_ROUNDS:
+        return 0.0, F.MAX_ROUNDS
+    radd = F.radiation_damage(stats.get("hp") or 0, "boss", stats.get("radiationProt") or {}, F.protection_needed(level))
+    alive = {hp: 1.0}                       # HP left -> chance of it
+    for r in range(1, rounds + 1):
+        after: dict[int, float] = {}
+        rad = radd if _rad_round(r) and r < rounds else 0       # the boss is dead before the last round's
+        for cur, p in alive.items():
+            for left, q in ((cur - rad, BLOCK_CHANCE), (cur - hit - rad, 1 - BLOCK_CHANCE)):
+                if left > 0:
+                    after[left] = after.get(left, 0.0) + p * q
+        alive = after
+    return sum(alive.values()), rounds
+
+
+def block_chance_runs(stats: dict, dungeon: dict, start_level: int) -> list[tuple[list[int], float]]:
+    """Every way a run with Block Chance can end: (levels cleared, chance), fewest levels first."""
+    out, levels, reach, level = [], [], 1.0, start_level
+    for _ in range(MAX_STREAK_LEVELS):
+        win, rounds = boss_win_chance(stats, dungeon, level)
+        if win < 1:
+            out.append((list(levels), reach * (1 - win)))
+        reach *= win
+        if reach < 1e-6:
+            return out
+        levels.append(level)
+        level += F.streak_increment(rounds) if start_level == 1 else 1
+    return out + [(list(levels), reach)]
+
+
 def simulate_run(stats: dict, dungeon: dict, start_level: int, powerup: str | None = None) -> RunResult:
     run = RunResult(start_level=start_level,
                     rooms_per_level=sum(1 for s in dungeon.get("steps") or [] if s.get("type") != "prefight"))

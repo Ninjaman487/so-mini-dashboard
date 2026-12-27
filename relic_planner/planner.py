@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from . import formulas as F
 from .powers import for_run
 from .relic_model import RelicModel
-from .sim import RunResult, simulate_run
+from .sim import RunResult, block_chance_runs, simulate_run
 
 POWERUP_NAMES = {None: "none", "lifeRestore": "Life Restore", "dungeonStrength": "Dungeon Strength",
                  "blockChance": "Block Chance"}
@@ -31,12 +31,36 @@ def score(run: RunResult, dungeon: dict, model: RelicModel, by: str = "relics") 
 
 # Power-Ups the simulator can model. Block Chance is random, so it is planned at its average.
 MODELLED_POWERUPS = ("lifeRestore", "dungeonStrength", "blockChance")
+LIKELY = 0.8          # share of Block Chance runs that end inside the range shown
+
+
+def powerup(name: str | None) -> str | None:
+    return name if name in MODELLED_POWERUPS else None
+
+
+def likely_range(stats: dict, dungeon: dict, model: RelicModel, start_level: int) -> dict:
+    """Where a run with Block Chance likely ends: the middle LIKELY of all outcomes."""
+    runs = block_chance_runs(stats, dungeon, start_level)
+    tail, total, low, high = (1 - LIKELY) / 2, 0.0, None, runs[-1][0]
+    for levels, chance in runs:
+        total += chance
+        if low is None and total > tail:
+            low = levels
+        if total >= 1 - tail:
+            high = levels
+            break
+    low = high if low is None else low
+
+    def pay(levels):
+        return round(model.predict(RunResult(start_level, levels), dungeon.get("reward_modifier") or 0))
+    return {"relics": [pay(low), pay(high)], "top": [max(low, default=0), max(high, default=0)]}
 
 
 @dataclass
 class Pick:
-    """One entrance; relics, value and run are without a Power-Up, powerup is the best one for ``by``
-    and gain_from_powerup is in ``by`` (relics or Dungeon Powers)."""
+    """One entrance; relics, value and run are with the Power-Up you use (``using``, none by default).
+    powerup is the best one for ``by``; its gain_from_powerup and using_gain are over a run without
+    one, in ``by`` (relics or Dungeon Powers)."""
     dungeon: dict
     run: RunResult
     relics: float
@@ -49,6 +73,8 @@ class Pick:
     too_far: bool = False      # outside the travel limits you set
     value: float = 0.0         # what the ranking sorts on: relics, or the Dungeon Power(s) chosen
     by: str = "relics"
+    using: str | None = None
+    using_gain: float = 0.0
 
     @property
     def usable(self) -> bool:
@@ -85,10 +111,11 @@ def _access(d: dict) -> str:
 def evaluate(stats: dict, dungeons: list[dict], model: RelicModel, start_level: int,
              powerups_owned: dict | None = None, now: float | None = None,
              max_here: float | None = None, max_station: float | None = None,
-             by: str = "relics") -> list[Pick]:
-    """Every entrance, best first by ``by``: relics (default), obsidian, ivory, iron, onyx or powers (all four)."""
+             by: str = "relics", using: str | None = None) -> list[Pick]:
+    """Every entrance, best first by ``by``: relics (default), obsidian, ivory, iron, onyx or powers (all four).
+    ``using`` is the Power-Up every run is planned with."""
     now = time.time() if now is None else now
-    by = priority(by)
+    by, using = priority(by), powerup(using)
     picks = []
     for d in dungeons:
         rm = d.get("reward_modifier") or 0
@@ -96,21 +123,21 @@ def evaluate(stats: dict, dungeons: list[dict], model: RelicModel, start_level: 
         base = model.predict(base_run, rm)
         base_v = base if by == "relics" else score(base_run, d, model, by)
         best = (base_v, None, base_run)
-        opts = {None: (base, base_run)}
+        opts, values = {None: (base, base_run)}, {None: base_v}
         for pu in MODELLED_POWERUPS:
             r = simulate_run(stats, d, start_level, pu)
             v = model.predict(r, rm)
             opts[pu] = (v, r)
-            w = v if by == "relics" else score(r, d, model, by)
+            w = values[pu] = v if by == "relics" else score(r, d, model, by)
             if w > best[0] + 1e-9:
                 best = (w, pu, r)
         closes = d.get("closesAt")
-        picks.append(Pick(dungeon=d, run=base_run, relics=base, powerup=best[1],
+        picks.append(Pick(dungeon=d, run=opts[using][1], relics=opts[using][0], powerup=best[1],
                           gain_from_powerup=best[0] - base_v, access=_access(d),
                           already_ran=bool(d.get("already_ran")),
                           expires_in=(closes - now) if closes else None, options=opts,
                           too_far=not within_reach(d, _access(d), max_here, max_station),
-                          value=base_v, by=by))
+                          value=values[using], by=by, using=using, using_gain=values[using] - base_v))
     # Usable first, then most of what you chose (relics break ties when it is a Dungeon Power);
     # entrances you can enter without travelling win ties.
     order = {"here": 0, "voyager": 1, "travel": 2}
@@ -120,7 +147,7 @@ def evaluate(stats: dict, dungeons: list[dict], model: RelicModel, start_level: 
 
 def todays_plan(picks: list[Pick], runs_left: int, avoid_travel: bool = False,
                 powerups_owned: dict | None = None) -> list[Pick]:
-    """Best entrances for the runs left, ranked without Power-Ups."""
+    """Best entrances for the runs left."""
     pool = [p for p in picks if p.usable and not p.too_far and (p.access != "travel" or not avoid_travel)]
     return pool[:max(0, runs_left)]
 
@@ -143,9 +170,10 @@ def next_clears(recent: list[int] | None, highest_reached: int) -> list[int]:
 def sequential_plan(stats: dict, dungeons: list[dict], model: RelicModel, runs_left: int,
                     powerups_owned: dict | None = None, now: float | None = None,
                     max_here: float | None = None, max_station: float | None = None,
-                    avoid_travel: bool = False, only: set | None = None, by: str = "relics") -> list[PlanStep]:
+                    avoid_travel: bool = False, only: set | None = None, by: str = "relics",
+                    using: str | None = None) -> list[PlanStep]:
     """Today's runs in order, each at the start level it will have, best first by ``by``.
-    ``only`` limits it to picked entrances."""
+    ``only`` limits it to picked entrances, ``using`` is the Power-Up used on each."""
     recent = list(stats.get("recent_clears") or [])
     highest = stats.get("highest_cleared") or 0
     used: set = set()
@@ -153,7 +181,7 @@ def sequential_plan(stats: dict, dungeons: list[dict], model: RelicModel, runs_l
     for _ in range(max(0, runs_left)):
         start = F.starting_level(recent, highest)
         picks = evaluate(stats, [d for d in dungeons if id(d) not in used], model, start, None, now,
-                         max_here, max_station, by=by)
+                         max_here, max_station, by=by, using=using)
         if only is not None:
             pool = [p for p in picks if p.usable and p.dungeon.get("_id") in only]
         else:

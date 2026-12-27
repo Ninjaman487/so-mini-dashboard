@@ -29,6 +29,8 @@ and replace the old one. Your saved history is kept.
 - **Dungeons**: the solo dungeon entrances that pay the most relics today and a relic tracker
   (relics per day and per run, next to what the plan predicted), from the game API.
   Prioritize can rank and plan by Obsidian, Ivory, Iron, Onyx or All Dungeon Powers instead of relics.
+  Type your start level to override the one worked out, and pick the Power-Up you use to count it in the relics
+  (Block Chance is random, so it shows the range about 8 in 10 runs end in).
 - **Squad Bonuses**: what every squadron gives its members, by source.
 - **Crafting**: what a craft is worth at your levels, what an anomaly would add to your items, and how new Sensors change Voyager rewards.
 - **Map**: the galaxy with toggles for every discovered system (Full galaxy, colored by star type when zoomed in), the Starter systems, your squadron's Space Stations and their range, every other
@@ -55,8 +57,8 @@ The API does not give everything the game shows:
 - relics held are not in it, and solo dungeon runs today are counted from the lifetime runs total, so they are known
   only once the dashboard has read the API on both sides of midnight UTC (until then the plan assumes all runs are left);
 - recent clears are not in it, so each run's levels are worked out from the relics it paid, and the start level
-  (10 below the median of your last six clears) is exact once six single runs have been seen; until then it uses
-  the runs seen so far, or your highest clear;
+  (10 below the median of your last six clears) is exact while your last six runs were each seen on their own;
+  otherwise it is an estimate, 10 below your highest clear, until you type the one the game shows;
 - there are no solo dungeon logs, so the relic tracker works from the lifetime Relics earned and runs totals: a run
   shows up at the next read (every 30 minutes), two runs between reads share one row, and there are no replays;
 - the minigame rankings give score and rank only, without wave, kill and time details;

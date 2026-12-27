@@ -136,8 +136,25 @@ class Ledger:
         return summary(self.snaps, self.ran, self.preds, days=days, now=now)
 
     def recent_clears(self) -> list[int]:
-        """The last clear of each of your last six runs, worked out from what each run paid."""
-        return [r["top"] for r in found_runs(self.snaps, self.ran, self.preds) if r.get("top")][-RECENT:]
+        """The last clear of each of your last six runs, worked out from what each run paid. Empty when
+        any of the six is unknown (two runs between reads, or a run before the first read): older clears
+        would give a start level from before the runs that were missed."""
+        need = min(RECENT, self.snaps[-1]["runs"]) if self.snaps else 0
+        rows = found_runs(self.snaps, self.ran, self.preds)[-need:] if need else []
+        if len(rows) < need or any(not r.get("top") for r in rows):
+            return []
+        return [r["top"] for r in rows]
+
+    def runs_after(self, at: float) -> tuple[int, int]:
+        """(runs made after ``at`` for certain, runs that may have been made before or after it)."""
+        sure = maybe = 0
+        for prev, cur in zip(self.snaps, self.snaps[1:]):
+            n = max(0, cur["runs"] - prev["runs"])
+            if prev["seen"] >= at:
+                sure += n
+            elif cur["t"] > at:
+                maybe += n
+        return sure, maybe
 
 
 def _per_level(level: int, reward_modifier: float, boost: float) -> int:
@@ -163,9 +180,10 @@ def levels_from_relics(relics: int, reward_modifier: float, boost: float, highes
 
 def _start(recent: list[int], highest: int | None) -> int | None:
     from .formulas import starting_level
-    if not recent and not highest:
+    known = recent[-RECENT:] if len(recent) >= RECENT else None
+    if not known and not highest:
         return None
-    return starting_level(recent[-RECENT:] or None, highest or 0)
+    return starting_level(known, highest or 0)
 
 
 def found_runs(snaps: list[dict], ran: dict | None = None, preds: dict | None = None) -> list[dict]:
@@ -199,6 +217,8 @@ def found_runs(snaps: list[dict], ran: dict | None = None, preds: dict | None = 
                 s, t = min(cands, key=lambda c: abs(c[0] - (est or c[0])))
                 row.update(start=s, top=t)
                 recent.append(t)
+        if row["top"] is None:
+            recent = []          # a gap: the clears before it are no longer your last ones
         runs.append(row)
     return runs
 

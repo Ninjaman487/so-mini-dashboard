@@ -5,7 +5,8 @@ import math
 import time
 
 from . import formulas as F
-from .planner import POWERUP_NAMES, PlanStep, evaluate, next_clears, priority, sequential_plan
+from .planner import (MODELLED_POWERUPS, POWERUP_NAMES, PlanStep, evaluate, likely_range, next_clears, powerup,
+                      priority, sequential_plan)
 from . import powers as PW
 from .relic_model import check_logs
 
@@ -24,12 +25,14 @@ def _coords(d: dict):
 
 
 def _pu(p, owned: dict) -> dict:
-    """The Power-Up that would add the most of what the plan puts first (relics or Dungeon Powers) to this
-    run, on top of the no-Power-Up figure."""
+    """The Power-Up that would add the most of what the plan puts first (relics or Dungeon Powers) to a
+    run without one, and what the one you use adds (already in the run's figures)."""
+    using = {"using": POWERUP_NAMES[p.using] if p.using else None, "using_gain": round(p.using_gain),
+             "using_owned": owned.get(p.using) if p.using else None}
     if not p.powerup or p.gain_from_powerup <= 0:
-        return {"powerup": None, "powerup_gain": 0, "powerup_owned": None}
+        return {"powerup": None, "powerup_gain": 0, "powerup_owned": None, **using}
     return {"powerup": POWERUP_NAMES.get(p.powerup, p.powerup), "powerup_gain": round(p.gain_from_powerup),
-            "powerup_owned": owned.get(p.powerup)}
+            "powerup_owned": owned.get(p.powerup), **using}
 
 
 def stats_note(data: dict) -> str | None:
@@ -38,28 +41,35 @@ def stats_note(data: dict) -> str | None:
 
 
 def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
-          max_station: float | None = None, chosen: list[str] | None = None, by: str | None = None) -> dict:
-    """``by`` is what the ranking and plan put first: relics (default), obsidian, ivory, iron, onyx or powers."""
-    by = priority(by)
+          max_station: float | None = None, chosen: list[str] | None = None, by: str | None = None,
+          start_level: int | None = None, using: str | None = None) -> dict:
+    """``by`` is what the ranking and plan put first: relics (default), obsidian, ivory, iron, onyx or powers.
+    ``start_level`` is the one you typed (None: worked out), ``using`` the Power-Up you use on each run."""
+    by, using = priority(by), powerup(using)
     stats = data.get("stats")
     out = {"ok": bool(stats), "read_at": data.get("now") or time.time(), "stats_at": data.get("stats_at"),
            "source": data.get("source"), "stats_note": stats_note(data), "errors": data.get("errors") or [], "by": by}
     if not stats:
         out["why"] = "Your solo dungeon stats are not in the game API data yet."
         return out
-    start = F.starting_level(stats.get("recent_clears"), stats.get("highest_cleared"))
+    # Your last six clears set the start level. Without them it is an estimate, unless you typed it.
+    worked_out = F.starting_level(stats.get("recent_clears"), stats.get("highest_cleared"))
+    source = "typed" if start_level else "clears" if stats.get("recent_clears") else "estimate"
+    start = start_level or worked_out
+    if not stats.get("recent_clears") or start != worked_out:
+        stats = {**stats, "recent_clears": F.clears_for_start(start, stats.get("highest_cleared"))}
     model = check_logs(data.get("logs") or [], stats.get("reward_boost"))
     boost = model.reward_boost
     owned = data.get("powerups") or {}
     picks = evaluate(stats, data.get("dungeons") or [], model, start, owned, now=data.get("now") or time.time(),
-                     max_here=max_here, max_station=max_station, by=by)
+                     max_here=max_here, max_station=max_station, by=by, using=using)
     runs_done = data.get("daily_runs") or 0
     runs_left = max(0, F.SOLO_MAX_DAILY_RUNS - runs_done)
     open_ids = {d.get("_id") for d in data.get("dungeons") or []}
     only = {c for c in chosen or [] if c in open_ids} or None
     seq = sequential_plan(stats, data.get("dungeons") or [], model, runs_left, owned,
                           now=data.get("now") or time.time(), max_here=max_here, max_station=max_station,
-                          only=only, by=by)
+                          only=only, by=by, using=using)
     in_plan = {id(st.pick.dungeon): i for i, st in enumerate(seq)}
     # The cards show the planned entrances with the same numbers as the table (today's start level),
     # most Relics first. The start level after the plan still follows each run in turn.
@@ -67,6 +77,7 @@ def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
     at_start = {id(p.dungeon): p for p in picks}
     seq = sorted((PlanStep(at_start.get(id(st.pick.dungeon), st.pick), start, st.next_start) for st in seq),
                  key=lambda st: (-round(st.pick.value, 6), -round(st.pick.relics, 6)))
+    ranges = {id(p.dungeon): likely_range(stats, p.dungeon, model, start) for p in picks} if using == "blockChance" else {}
     recent = stats.get("recent_clears") or []
     highest = stats.get("highest_cleared") or 0
     rows = []
@@ -84,9 +95,11 @@ def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
             "boss_weakness": d.get("boss_weakness"), "levels": len(p.run.levels_cleared),
             "highest": p.run.highest_cleared, "ends": p.run.end_reason, "weak_stats": sorted(set(p.run.weak_stats)),
             "relics": round(p.relics), "value": round(p.value), "powers": PW.for_run(p.run, d, boost), **_pu(p, owned),
+            "likely": ranges.get(id(d)),
         })
     out.update({
-        "start_level": start, "entry_cost": F.entry_cost(start), "runs_done": runs_done,
+        "start_level": start, "start_source": source, "start_auto": worked_out, "using": using,
+        "powerups_owned": {k: owned.get(k) for k in MODELLED_POWERUPS}, "entry_cost": F.entry_cost(start), "runs_done": runs_done,
         "runs_known": data.get("daily_runs") is not None,
         "runs_max": F.SOLO_MAX_DAILY_RUNS, "relics_held": data.get("relics"),
         "reward_boost": model.reward_boost if stats.get("reward_boost") is not None or model.boost_from_logs is not None else None,
@@ -99,7 +112,7 @@ def build(data: dict, with_upgrades: bool = True, max_here: float | None = None,
                   "powers": PW.for_run(st.pick.run, st.pick.dungeon, boost),
                   "reward_modifier": st.pick.dungeon.get("reward_modifier") or 0,
                   "boss_weakness": st.pick.dungeon.get("boss_weakness"),
-                  **_pu(st.pick, owned),
+                  **_pu(st.pick, owned), "likely": ranges.get(id(st.pick.dungeon)),
                   "dist_here": st.pick.dist_here, "dist_station": st.pick.dist_station,
                   "station": st.pick.dungeon.get("station_name"), "coords": _coords(st.pick.dungeon)} for st in seq],
         "start_after_plan": start_after,

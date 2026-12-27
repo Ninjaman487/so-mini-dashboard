@@ -79,8 +79,7 @@ def test_levels_from_relics_finds_the_real_run():
     assert levels_from_relics(1753, 25, 50, 60) == []
 
 
-def test_recent_clears_set_the_start_level():
-    from relic_planner.formulas import starting_level
+def test_run_levels_come_from_what_each_run_paid():
     L = Ledger(None)
     L.note(MID, counters({**_user(10, 0), "skills": {"dungeon_reward_boost": 100}}), [], MID)
     relics, t = 0, MID
@@ -89,5 +88,42 @@ def test_recent_clears_set_the_start_level():
         relics, t = relics + pay, t + 3600
         L.note(t, counters({**_user(11 + k, relics), "skills": {"dungeon_reward_boost": 100}}),
                [{"_id": f"e{k}", "already_ran": True, "reward_modifier": rm}], t)
-    assert L.recent_clears() == [82, 84, 84]
-    assert starting_level(L.recent_clears(), 84) == 74
+    assert [r["top"] for r in L.summary(now=t)["runs"]] == [84, 84, 82]
+    assert L.recent_clears() == []                 # three of the last six runs were never seen
+
+
+def _read(runs, relics, high):
+    return counters({"statistics": {"soloDungeonRuns": runs, "relicsEarned": relics, "dungeonHighestLevel": high},
+                     "skills": {"dungeon_reward_boost": 100}})
+
+
+def _tracked(tops):
+    """A ledger that saw each run on its own, one an hour, from run 100 on."""
+    from relic_planner.formulas import starting_level
+    from relic_planner.relic_model import relics_for_level
+    L, relics, t, seen, high = Ledger(None), 0, MID, [90] * 6, 90
+    L.note(t, _read(100, 0, high), [], t)
+    for k, top in enumerate(tops):
+        start = starting_level(seen[-6:], high)
+        relics += sum(relics_for_level(lv, 40, 100) for lv in range(start, top + 1))
+        high, t = max(high, top), t + 3600
+        seen.append(top)
+        L.note(t, _read(101 + k, relics, high), [{"_id": f"e{k}", "already_ran": True, "reward_modifier": 40}], t)
+    return L, t, relics
+
+
+def test_start_level_needs_all_six_clears_and_drops_old_ones_after_a_gap():
+    from relic_planner.formulas import starting_level
+    tops = [91, 90, 90, 93, 92, 90]
+    L, t, relics = _tracked(tops)
+    assert L.recent_clears() == tops and starting_level(tops, 93) == 80
+    # Two runs before the next read: their clears are unknown, so the six old ones no longer count.
+    L.note(t + 3600, _read(108, relics + 13_000, 97), [], t + 3600)
+    assert L.recent_clears() == []
+
+
+def test_runs_after_a_time_are_counted():
+    L, t, _ = _tracked([91, 90])
+    assert L.runs_after(t + 60) == (0, 0)
+    assert L.runs_after(t - 60) == (0, 1)          # between the two reads around the last run
+    assert L.runs_after(MID) == (2, 0)

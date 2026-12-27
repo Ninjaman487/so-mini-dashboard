@@ -142,11 +142,17 @@ class DungeonsAddon(Addon):
                 return v if v >= 0 else None
             except ValueError:
                 return None
+        try:
+            typed, typed_at = int(query.get("start") or 0), float(query.get("start_at") or 0)
+        except ValueError:
+            typed, typed_at = 0, 0.0
+        typed = typed if 1 <= typed <= 999 else None
         with self.lock:
             self._kick(query.get("refresh") == "1")
             data, error, busy = self.data, self.error, self.busy
             runs_today = self.ledger.runs_today() if self.ledger else None
             recent = self.ledger.recent_clears() if self.ledger else []
+            ran_since, maybe_since = self.ledger.runs_after(typed_at) if self.ledger and typed and typed_at else (0, 0)
         if data is None:
             return _json({"ok": False, "updating": busy,
                           "why": "Reading the game API…" if busy else (error or "No data yet.")})
@@ -158,10 +164,13 @@ class DungeonsAddon(Addon):
             data = {**data, "stats": {**stats, "recent_clears": recent}}
         try:
             v = build(data, max_here=limit("max_here"), max_station=limit("max_station"),
-                      chosen=[c for c in (query.get("pick") or "").split(",") if c], by=query.get("by"))
+                      chosen=[c for c in (query.get("pick") or "").split(",") if c], by=query.get("by"),
+                      start_level=None if ran_since else typed, using=query.get("powerup"))
         except Exception as exc:  # noqa: BLE001 - shown on the page
             return _json({"ok": False, "updating": busy, "why": f"Could not plan: {exc}"})
         v["updating"] = busy
+        # A run changes your start level, so one typed before it is dropped, not kept.
+        v["start_expired"], v["start_check"] = bool(ran_since), bool(maybe_since and not ran_since)
         if self.ledger:
             with self.lock:
                 self.ledger.predict(v.get("entrances") or [], data.get("now"))

@@ -335,3 +335,62 @@ def test_plan_cards_match_the_table_and_are_most_relics_first():
     rel = [c["relics"] for c in v["plan"]]
     assert rel == sorted(rel, reverse=True)
     assert all(by_name[c["system"]] == c["relics"] and c["start_level"] == v["start_level"] for c in v["plan"])
+
+
+# Close to a logged run: start 86, Dungeon Strength used, cleared 96 and paid 6,336 relics.
+REAL = {"damage": 128700, "hp": 833400, "gather": 3_400_000, "craft": 320_000, "explore": 332_000, "reward_boost": 100,
+        "highest_cleared": 97, "weakness": {"electromagnetic": 60},
+        "radiationProt": {"battling": 60, "gathering": 30, "crafting": 50, "exploring": 60}}
+REAL_ENTRANCE = dungeon(["gather", "gather", "explore", "explore"], rm=44, dm=-13, weak="electromagnetic", name="Real")
+
+
+def _real(stats=None, **kw):
+    from relic_planner.view import build
+    return build({"stats": {**REAL, **(stats or {})}, "dungeons": [REAL_ENTRANCE], "now": 1000}, **kw)
+
+
+def test_typed_start_level_and_powerup_give_what_the_run_paid():
+    v = _real(start_level=86, using="dungeonStrength")
+    r = v["plan"][0]
+    assert (v["start_level"], v["start_source"], r["highest"], r["relics"]) == (86, "typed", 96, 6336)
+    assert (r["using"], r["using_gain"]) == ("Dungeon Strength", 608)
+    assert _real(start_level=86)["plan"][0]["relics"] == 5728
+
+
+def test_unknown_clears_give_a_labelled_estimate_from_the_highest_level():
+    v = _real()
+    assert (v["start_level"], v["start_source"]) == (87, "estimate")
+    v = _real({"recent_clears": [94, 94, 96, 96, 96, 97]})
+    assert (v["start_level"], v["start_source"]) == (86, "clears")
+
+
+def test_block_chance_outcomes_add_up_and_match_random_runs():
+    import math
+    import random
+
+    from relic_planner import sim
+    runs = sim.block_chance_runs(REAL, REAL_ENTRANCE, 86)
+    assert abs(sum(p for _, p in runs) - 1) < 1e-4
+    level, n, wins, rng = 97, 20_000, 0, random.Random(1)
+    chance, rounds = sim.boss_win_chance(REAL, REAL_ENTRANCE, level)
+    before = sim.simulate_level(REAL, REAL_ENTRANCE, None, level)["steps"][-2]["hp_remaining"]
+    hit = math.floor(F.boss_dmg(level) * 1.25 * 0.87)
+    rad = F.radiation_damage(REAL["hp"], "boss", REAL["radiationProt"], F.protection_needed(level))
+    for _ in range(n):
+        hp = before
+        for r in range(1, rounds + 1):
+            hp -= 0 if rng.random() < sim.BLOCK_CHANCE else hit
+            if hp > 0 and r < rounds and sim._rad_round(r):
+                hp -= rad
+            if hp <= 0:
+                break
+        wins += hp > 0
+    assert 0 < chance < 1 and abs(wins / n - chance) < 0.015
+
+
+def test_block_chance_shows_a_likely_range():
+    r = _real(start_level=86, using="blockChance")["plan"][0]
+    low, high = r["likely"]["relics"]
+    assert low < high and low <= r["relics"] <= high and r["likely"]["top"][0] < r["likely"]["top"][1]
+    assert _real(using="dungeonStrength")["plan"][0]["likely"] is None
+    assert _real(using="nonsense")["using"] is None
